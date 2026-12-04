@@ -138,7 +138,7 @@ jobs:
             con "Their words:" igual a "(corrida automática de Claude Lead en GitHub Actions; sin mensajes de Alvaro)".
           claude_args: |
             --max-turns 40
-            --allowedTools Read,Glob,Grep,Write(/.round/**),Write(/.worklog/**),Bash(date -u:*),Bash(bash tests/*),Bash(ls:*)
+            --allowedTools Read,Glob,Grep,Write,Edit,Bash(date -u:*),Bash(bash tests/*),Bash(ls:*)
       - name: Aplicar la decisión del lead
         env:
           GH_TOKEN: ${{ github.token }}
