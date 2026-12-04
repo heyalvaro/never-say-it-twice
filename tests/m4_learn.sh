@@ -4,7 +4,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"; S="$root/solution/scripts"
 t="$(mktemp -d)"; export CLAUDE_PROJECT_DIR="$t"; cd "$t"
 fail() { jq -n --arg c "$1" --arg e "$2" '{tool_name:"Bash",tool_input:{command:$c},error:$e}' | "$S/post-bash-failure.sh"; }
 ok() { jq -n --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c},tool_response:{}}' | "$S/post-bash-success.sh"; }
-n() { ls "$t"/.claude/nsit/*.md 2>/dev/null | wc -l; }
+n() { ls "$t"/.claude/nsit/*.md 2>/dev/null | wc -l | tr -d ' '; }
 
 # A success with no earlier failure saves nothing.
 ok "npm test"; [ "$(n)" = 0 ] || { echo "FAIL spurious rule"; exit 1; }
