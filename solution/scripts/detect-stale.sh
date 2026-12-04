@@ -28,13 +28,16 @@ is_stale() {
   done < <(printf '%s' "$text" | grep -o '`[^`]*`' | tr -d '`')
   # Scope globs: stale if none of them matches anything.
   if [ -n "$scope" ]; then
-    local any=0 matched=0 g
+    local any=0 matched=0 g re
     local IFS=','
     for g in $scope; do
       g="$(printf '%s' "$g" | sed -E 's/^ +| +$//g')"; [ -n "$g" ] || continue
       case "$g" in \*\**|\*) continue ;; esac   # starts with a wildcard: cannot judge
       any=1
-      if ( cd "$proj" && shopt -s globstar nullglob && set -- $g && [ $# -gt 0 ] ); then matched=1; fi
+      # No globstar (bash 3.2 on macOS lacks it): match the project's paths against the glob as a regex.
+      g="${g#./}"; re="$(nsit_glob_to_regex "$g")"
+      case "$g" in */\*\*) re="$re|$(nsit_glob_to_regex "${g%/\*\*}")" ;; esac
+      if ( cd "$proj" && find . -name .git -prune -o -print 2>/dev/null | sed -e 's|^\./||' | grep -Eq "$re" ); then matched=1; fi
     done
     [ "$any" = 1 ] && [ "$matched" = 0 ] && return 0
   fi

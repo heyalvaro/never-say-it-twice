@@ -10,6 +10,8 @@ p="$(nsit_rules_dir)/.pending"
 [ -d "$p" ] || exit 0
 good="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null | tr '\r\n' '  ' | sed -E 's/^ +| +$//g' | nsit_redact)"
 [ -n "$good" ] || exit 0
+# Any success ends every failure streak (a streak = the same command failing in a row).
+rm -f "$p"/count.*
 [ -f "$p/last" ] || exit 0
 # The fix must be the very next successful command and use the same program; anything else drops the failure.
 pkey="$(sed -n 1p "$p/last")"; bad="$(sed -n 2p "$p/last")"; err="$(sed -n 3p "$p/last")"
