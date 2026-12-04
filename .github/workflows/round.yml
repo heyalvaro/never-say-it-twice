@@ -138,6 +138,7 @@ jobs:
             con "Their words:" igual a "(corrida automática de Claude Lead en GitHub Actions; sin mensajes de Alvaro)".
           claude_args: |
             --max-turns 40
+            --permission-mode default
             --allowedTools Read,Glob,Grep,Write,Edit,Bash(date -u:*),Bash(bash tests/*),Bash(ls:*)
       - name: Aplicar la decisión del lead
         env:
@@ -243,7 +244,8 @@ jobs:
                y te sobra margen, sigue con lo siguiente del mismo hito según PLAN.md.
             2. Cada cambio de comportamiento lleva una prueba en tests/ que corre con `bash tests/<archivo>.sh`.
                Corre las pruebas. Todo debe ser portable a macOS (ver CLAUDE.md).
-            3. Actualiza PROGRESS.md. Haz commits pequeños y claros con `git add <rutas>` y `git commit -m "..."`.
+            3. Actualiza PROGRESS.md. Haz commits pequeños y claros con `git add <rutas>` y `git commit -m "..."`
+               (si un commit falla, sigue: el workflow guarda al final todo lo que quede sin commitear).
             4. Escribe tu respuesta para el issue en .round/comment.md: qué hiciste (con hashes), qué pruebas pasan,
                qué NO hiciste y por qué, y desacuerdos con el lead.
             5. No pidas aprobación por hito. Solo si necesitas una decisión real de Alvaro (alcance, algo irreversible,
@@ -254,6 +256,7 @@ jobs:
             Inclúyela en tu último commit.
           claude_args: |
             --max-turns 150
+            --permission-mode default
             --allowedTools Edit,Read,Write,Glob,Grep,Bash(date -u:*),Bash(git add:*),Bash(git commit:*),Bash(git status),Bash(git diff:*),Bash(git log:*),Bash(bash tests/*),Bash(bash solution/*),Bash(chmod +x:*),Bash(./check),Bash(jq:*),Bash(mkdir:*),Bash(ls:*)
       - if: always() && steps.w.outputs.work == 'true'
         name: Publicar el trabajo y la respuesta
@@ -262,17 +265,26 @@ jobs:
           R: ${{ github.repository }}
           N: ${{ steps.w.outputs.issue }}
         run: |
-          git add .worklog PROGRESS.md 2>/dev/null || true
-          git diff --cached --quiet || git commit -m "Worklog: corrida del implementador (#$N)"
+          # Lo que Claude haya dejado sin commitear también se guarda (nunca se pierde trabajo).
+          git add -A solution tests PROGRESS.md PLAN.md .worklog 2>/dev/null || true
+          git diff --cached --quiet || git commit -m "Implementador: trabajo de la corrida sin commitear (#$N)"
           git pull --no-rebase -q origin dev
           git push origin dev
           made=$(git rev-list --count "$START_SHA"..HEAD -- solution tests)
           echo "MADE=$made" >> "$GITHUB_ENV"
+          # Pruebas corridas por el workflow, para que el lead y Alvaro vean el resultado real.
+          {
+            echo; echo "---"; echo "**Pruebas (corridas por el workflow en Linux):**"; echo '```'
+            for t in tests/*.sh; do [ -e "$t" ] || continue; if bash "$t" >/tmp/t.out 2>&1; then echo "PASS $t"; else echo "FAIL $t"; tail -5 /tmp/t.out | sed 's/^/    /'; fi; done
+            echo '```'
+          } > /tmp/tests.md
           if [ -s .round/comment.md ]; then
-            gh issue comment "$N" --repo "$R" --body-file .round/comment.md
+            cat .round/comment.md /tmp/tests.md > /tmp/comment.md
+            gh issue comment "$N" --repo "$R" --body-file /tmp/comment.md
             if grep -q '^NEEDS_ALVARO$' .round/comment.md; then gh issue edit "$N" --repo "$R" --add-label needs-alvaro; fi
           else
-            gh issue comment "$N" --repo "$R" --body "El implementador terminó sin dejar respuesta (commits nuevos en solution/ o tests/: $made). Revisar el log de la corrida."
+            { echo "El implementador terminó sin dejar respuesta (commits nuevos en solution/ o tests/: $made). Revisar el log de la corrida."; cat /tmp/tests.md; } > /tmp/comment.md
+            gh issue comment "$N" --repo "$R" --body-file /tmp/comment.md
           fi
       - name: Encadenar la siguiente ronda si hubo avance
         if: success() && steps.w.outputs.work == 'true'
