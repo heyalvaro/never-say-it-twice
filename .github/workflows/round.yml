@@ -266,7 +266,7 @@ jobs:
           N: ${{ steps.w.outputs.issue }}
         run: |
           # Lo que Claude haya dejado sin commitear también se guarda (nunca se pierde trabajo).
-          git add -A solution tests PROGRESS.md PLAN.md .worklog 2>/dev/null || true
+          git add -A -- . ":!.round" 2>/dev/null || true
           git diff --cached --quiet || git commit -m "Implementador: trabajo de la corrida sin commitear (#$N)"
           git pull --no-rebase -q origin dev
           git push origin dev
