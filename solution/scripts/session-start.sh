@@ -65,7 +65,9 @@ for md in "$proj/CLAUDE.md" "$proj/.claude/CLAUDE.md"; do
           fi ;;
         *[[:space:]]*|http*|*@*|*'<'*|*'$'*|*'*'*) ;;
         */*)
-          if [ ! -e "$proj/${tok#./}" ]; then
+          # Flag only what really was a project path: once tracked in git (or, without git, a file under an
+          # existing top folder). Module names (`next/font/google`), time zones and ignored folders are left alone.
+          if [ ! -e "$proj/${tok#./}" ] && nsit_was_project_path "${tok#./}"; then
             nt="$(git -C "$proj" log -M --diff-filter=R --name-status --format= -n 200 2>/dev/null | awk -v p="${tok#./}" '$1 ~ /^R/ && $2 == p { print $3; exit }')"
             notes="$notes"$'\n'"$rel line $ln cites \`$tok\`, which no longer exists${nt:+ (moved to \`$nt\`)}. Propose updating or removing that line."
           fi ;;

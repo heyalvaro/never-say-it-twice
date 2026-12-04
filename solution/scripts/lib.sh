@@ -352,6 +352,18 @@ EOF
 nsit_cmd_key() { local s; s="$(nsit_cmd_norm "$1")"; printf '%s' "${s%% *}"; }
 
 # Is `avoid` a path glob (rather than a command)?
+# Was this path ever part of the project? nsit_was_project_path <relative path>
+nsit_was_project_path() {
+  local p="${1%/}" proj top; proj="$(nsit_project_dir)"
+  if git -C "$proj" rev-parse --git-dir >/dev/null 2>&1; then
+    git -C "$proj" check-ignore -q "$p" 2>/dev/null && return 1
+    [ -n "$(git -C "$proj" log -n 1 --format=%h -- "$p" 2>/dev/null)" ]
+  else
+    top="${p%%/*}"; [ -d "$proj/$top" ] || return 1
+    case "${p##*/}" in *.*) return 0 ;; *) return 1 ;; esac
+  fi
+}
+
 nsit_avoid_is_path() { case "$1" in *" "*) return 1 ;; */*|*\**) return 0 ;; *) return 1 ;; esac; }
 
 # Does an action repeat what a rule says to avoid? nsit_avoid_match <avoid> <tool> <path> <command>

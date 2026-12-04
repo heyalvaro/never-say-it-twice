@@ -45,10 +45,13 @@ git rm -rq src/api; rm -rf src/api; git commit -qm rm; bash "$S/refresh.sh"
 [ "$(status_of "API handlers stay thin")" = stale ] || die "deleted folder not detected"
 
 # CLAUDE.md lines that cite things that no longer exist are reported at session start.
-printf '# Project\n- Run `npm run test:e2e` before pushing\n- Config lives in `config/app.yml`\n' > CLAUDE.md
+mkdir -p config; : > config/app.yml; git add config; git commit -qm config; git rm -q config/app.yml; git commit -qm rmconfig
+printf 'node_modules/\n' > .gitignore
+printf '# Project\n- Run `npm run test:e2e` before pushing\n- Config lives in `config/app.yml`\n- Do not use `next/font/google`; dates in `America/Costa_Rica`; docs in `node_modules/next/dist/docs/`\n' > CLAUDE.md
 out="$(start)"
 case "$out" in *"CLAUDE.md line 2 cites \`npm run test:e2e\`"*) ;; *) die "stale script in CLAUDE.md not reported" ;; esac
 case "$out" in *"CLAUDE.md line 3 cites \`config/app.yml\`, which no longer exists"*) ;; *) die "stale path in CLAUDE.md not reported" ;; esac
+case "$out" in *"line 4"*) die "module name, time zone or ignored folder reported as a missing path: $out" ;; esac
 
 # Ending a rule by hand (the user says it is done).
 save --text "Do not deploy on Fridays" >/dev/null
