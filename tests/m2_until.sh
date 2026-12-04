@@ -30,6 +30,6 @@ f="$(mk "recall check" "file-exists:a.txt")"
 c="$("$S/session-recall.sh" || true)"
 case "$c" in *"recall check"*) echo "FAIL expired rule recalled"; exit 1;; esac
 # PreToolUse hook refreshes too and never blocks.
-f="$(mk "pre tool" "file-exists:a.txt")"; "$S/pre-tool-refresh.sh"; [ "$(st "$f")" = expired ] || { echo "FAIL pre-tool"; exit 1; }
+f="$(mk "pre tool" "file-exists:a.txt")"; "$S/pre-tool-use.sh" </dev/null >/dev/null; [ "$(st "$f")" = expired ] || { echo "FAIL pre-tool"; exit 1; }
 jq -e '.hooks.PreToolUse' "$root/solution/hooks/hooks.json" >/dev/null
 echo "PASS m2_until"

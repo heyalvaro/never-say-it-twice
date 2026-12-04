@@ -64,3 +64,59 @@ nsit_until_met() {
     *) return 1 ;;
   esac
 }
+
+# Convert one scope glob to an anchored regex: `**` crosses directories, `*` and `?` do not.
+nsit_glob_to_regex() {
+  local g="$1" out="" i c n=${#1}
+  for ((i=0;i<n;i++)); do
+    c="${g:i:1}"
+    case "$c" in
+      '*')
+        if [ "${g:i+1:1}" = '*' ]; then
+          if [ "${g:i+2:1}" = '/' ]; then out+='(.*/)?'; i=$((i+2)); else out+='.*'; i=$((i+1)); fi
+        else out+='[^/]*'; fi ;;
+      '?') out+='[^/]' ;;
+      '.'|'+'|'('|')'|'['|']'|'{'|'}'|'^'|'$'|'|'|'\') out+="\\$c" ;;
+      *) out+="$c" ;;
+    esac
+  done
+  printf '^%s$' "$out"
+}
+
+# Does a rule scope apply to this tool call? nsit_scope_match <scope> <tool> <path> <command>
+# scope is comma-separated; empty = whole project. Entries: `tool:NAME` (tool name, case-insensitive)
+# or a path glob (relative to the project; matched against file_path for Edit/Write, and against
+# every path-like word of a Bash command).
+nsit_scope_match() {
+  local scope="$1" tool="$2" path="$3" cmd="$4" proj g re w
+  [ -n "${scope//[[:space:],]/}" ] || return 0
+  proj="$(nsit_project_dir)"
+  local -a words=()
+  if [ -n "$path" ]; then words+=("$path"); fi
+  for w in $cmd; do words+=("$w"); done
+  local IFS=',' rc=1 noglob=0
+  case $- in *f*) noglob=1 ;; esac
+  set -f   # scope globs must not expand against the cwd
+  for g in $scope; do
+    g="$(printf '%s' "$g" | sed -E 's/^ +| +$//g')"; [ -n "$g" ] || continue
+    case "$g" in
+      tool:*) [ "$(printf '%s' "${g#tool:}" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$tool" | tr '[:upper:]' '[:lower:]')" ] && { rc=0; break; }; continue ;;
+    esac
+    g="${g#./}"; re="$(nsit_glob_to_regex "$g")"
+    for w in "${words[@]+"${words[@]}"}"; do
+      w="${w#\"}"; w="${w%\"}"; w="${w#\'}"; w="${w%\'}"
+      w="${w#"$proj"/}"; w="${w#./}"
+      [[ "$w" =~ $re ]] && { rc=0; break 2; }
+    done
+  done
+  [ "$noglob" = 1 ] || set +f
+  return $rc
+}
+
+# Program of a Bash command (first word, no directory): pairs a failed command with its fix.
+nsit_cmd_key() {
+  local a
+  read -r a _ <<<"$1"
+  [ -n "$a" ] || return 0
+  basename -- "$a" | tr -c 'A-Za-z0-9_\n-' '_' | cut -c1-60
+}
