@@ -14,6 +14,7 @@ check scope-ok     'Keep it small' "src/**/*.ts" active
 check scope-gone   'Keep it small too' "legacy/**" stale
 check plain-text   'Prefer small commits, e.g. npm/pnpm' "" active
 check wildcard     'Applies anywhere' "**/*.md" active
+check tool-scope   'Be careful with shell commands' "tool:Bash" active
 # Stale rules are not recalled.
 c="$("$S/session-recall.sh")"; c="$(echo "$c" | jq -r .hookSpecificOutput.additionalContext)"
 case "$c" in *"src/gone.ts"*|*"npm run deploy"*|*"legacy/"*) echo "FAIL stale recalled"; exit 1;; esac

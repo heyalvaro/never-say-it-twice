@@ -32,6 +32,7 @@ is_stale() {
     local IFS=','
     for g in $scope; do
       g="$(printf '%s' "$g" | sed -E 's/^ +| +$//g')"; [ -n "$g" ] || continue
+      case "$g" in tool:*) continue ;; esac     # tool:NAME is a tool selector, not a path
       case "$g" in \*\**|\*) continue ;; esac   # starts with a wildcard: cannot judge
       any=1
       # No globstar (bash 3.2 on macOS lacks it): match the project's paths against the glob as a regex.
