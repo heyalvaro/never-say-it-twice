@@ -1,5 +1,6 @@
 # Una ronda de trabajo: Claude Lead revisa y prioriza, después Claude implementador construye.
-# Corre cada hora y también a mano (Actions > Round > Run workflow).
+# Al terminar una ronda con avance, encadena la siguiente de inmediato. El cron de cada hora queda como respaldo
+# (por ejemplo, cuando se agota el límite de uso y luego se libera). También corre a mano (Actions > Round > Run workflow).
 # Si Alvaro abre o etiqueta él mismo un issue con `lead-review`, se salta el lead y va directo a implementar.
 #
 # Frenos:
@@ -22,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  MAX_ROUNDS_PER_DAY: "14"
+  MAX_ROUNDS_PER_DAY: "30"
 
 jobs:
   gate:
@@ -110,10 +111,11 @@ jobs:
     needs: [gate, lead]
     if: always() && needs.gate.outputs.go == 'true' && (needs.lead.result == 'success' || needs.lead.result == 'skipped')
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     permissions:
       contents: write
       issues: write
+      actions: write
       id-token: write
     steps:
       - name: ¿Hay trabajo?
@@ -155,7 +157,8 @@ jobs:
             Atiende el issue #${{ steps.w.outputs.issue }} (lead-review). Léelo con
             gh api repos/${{ github.repository }}/issues/${{ steps.w.outputs.issue }} y sus comentarios con .../comments.
 
-            1. Implementa sus prioridades en orden (máximo 3) en la rama `dev`, dentro de solution/ y tests/.
+            1. Implementa sus prioridades en orden en la rama `dev`, dentro de solution/ y tests/. Si terminas y te sobra
+               margen, sigue con lo siguiente del mismo hito según PLAN.md: avanza lo más que puedas en esta corrida.
             2. Cada cambio de comportamiento lleva una prueba en tests/ que corre con `bash tests/<archivo>.sh`. Córrelas.
             3. Actualiza PROGRESS.md. Commits pequeños y claros. `git push origin dev`.
             4. Comenta en el issue: qué hiciste (con hashes), qué pruebas pasan, qué NO hiciste y por qué, y desacuerdos.
@@ -166,5 +169,20 @@ jobs:
             CLAUDE.md, con "Their words:" igual a "(corrida automática del implementador en GitHub Actions, issue
             #${{ steps.w.outputs.issue }}; sin mensajes de Alvaro)". Inclúyela en tu último commit.
           claude_args: |
-            --max-turns 80
+            --max-turns 150
             --allowedTools Edit,Read,Write,Glob,Grep,Bash(date -u:*),Bash(git add:*),Bash(git commit:*),Bash(git status),Bash(git diff:*),Bash(git log:*),Bash(git push origin dev),Bash(gh api repos/*),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(bash tests/*),Bash(bash solution/*),Bash(chmod +x:*),Bash(./check),Bash(jq:*),Bash(mkdir:*),Bash(ls:*)
+      - name: Encadenar la siguiente ronda si hubo avance
+        if: success() && steps.w.outputs.work == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          git fetch -q origin dev
+          new=$(git log --since='70 minutes ago' --format=%H origin/dev -- solution tests | wc -l)
+          blocked=$(gh api "repos/$R/issues?labels=needs-alvaro&state=open" --jq 'length')
+          echo "commits nuevos en solution/tests: $new, needs-alvaro: $blocked"
+          if [ "$new" -gt 0 ] && [ "$blocked" -eq 0 ]; then
+            gh workflow run round.yml --repo "$R" --ref main && echo "Siguiente ronda lanzada"
+          else
+            echo "Sin avance o bloqueado: no encadeno (el cron de cada hora sigue de respaldo)"
+          fi
