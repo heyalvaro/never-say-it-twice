@@ -88,9 +88,11 @@ jobs:
 
             Decide la siguiente ronda:
             - Si el implementador todavía no respondió al último lead-review abierto, no abras otro: termina.
-            - Si un hito quedó completo con su prueba pasando, abre un issue con las etiquetas `lead-review` y
-              `needs-alvaro` titulado "Hito Mx listo para revisión", explicando qué revisar y cómo probarlo. Termina.
-            - Si no, cierra el lead-review anterior y abre uno nuevo con la etiqueta `lead-review` con:
+            - Si un hito quedó completo con su prueba pasando, abre un issue con la etiqueta `milestone-ready`
+              (NO `needs-alvaro`, NO `lead-review`) titulado "Hito Mx listo para revisión", con qué revisar y cómo
+              probarlo. Alvaro los revisa al final; el trabajo NO se detiene. Sigue con el punto siguiente.
+            - Usa `needs-alvaro` solo para decisiones reales: alcance, algo irreversible o dudas sobre las reglas.
+            - Cierra el lead-review anterior y abre uno nuevo con la etiqueta `lead-review` con:
               1) Estado frente al plan. 2) Qué falta para el hito actual. 3) Qué dejó de ser cierto
               (docs o plan que no coinciden con el código). 4) Los 3 riesgos principales. 5) Las 3 prioridades
               siguientes, concretas, verificables y en orden.
@@ -156,7 +158,8 @@ jobs:
             2. Cada cambio de comportamiento lleva una prueba en tests/ que corre con `bash tests/<archivo>.sh`. Córrelas.
             3. Actualiza PROGRESS.md. Commits pequeños y claros. `git push origin dev`.
             4. Comenta en el issue: qué hiciste (con hashes), qué pruebas pasan, qué NO hiciste y por qué, y desacuerdos.
-            5. Si necesitas una decisión de Alvaro, pon la etiqueta `needs-alvaro` y explica la pregunta.
+            5. No pidas aprobación por hito: Claude Lead marca los hitos listos con `milestone-ready` y el trabajo sigue.
+               Usa `needs-alvaro` solo si necesitas una decisión real de Alvaro (alcance, algo irreversible, reglas).
 
             Work log: no hubo mensajes de la persona en esta corrida. Agrega una entrada en .worklog/ siguiendo
             CLAUDE.md, con "Their words:" igual a "(corrida automática del implementador en GitHub Actions, issue

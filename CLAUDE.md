@@ -9,7 +9,8 @@ A hackathon entry: a Claude Code plugin, built in `solution/`. `./try-plugin <fo
 - **Claude implementador** (Claude Code en GitHub Actions o en la terminal de Alvaro) atiende el último `lead-review`, trabaja en `dev` y responde en el issue.
 - Nunca push a `main` ni reescritura de historial (nada de rebase, squash o force-push).
 - Mantén `PROGRESS.md` al día. Cada hito necesita una prueba en `tests/` que lo demuestre.
-- Cuando un hito esté completo, o haga falta una decisión de Alvaro, pon la etiqueta `needs-alvaro` en el issue y espera.
+- Cuando un hito esté completo, Claude Lead abre un issue `milestone-ready` y el trabajo sigue: Alvaro revisa los hitos al final.
+- Usa `needs-alvaro` solo para decisiones reales de Alvaro (alcance, algo irreversible, dudas sobre las reglas). Con esa etiqueta abierta, todo espera.
 - El plugin no hace llamadas de red ni a modelos externos, y nunca guarda secretos.
 - Escribe en español y sin guiones largos. El código y los mensajes del plugin, en inglés.
 
