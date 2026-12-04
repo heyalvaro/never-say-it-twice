@@ -1,0 +1,31 @@
+# Corre todas las pruebas en Linux y en macOS (el reto exige que funcione en los dos).
+# Sin Claude: no consume uso. Corre sobre la rama dev al terminar cada ronda, y a mano.
+name: Tests
+
+on:
+  workflow_run:
+    workflows: [Round]
+    types: [completed]
+  workflow_dispatch:
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+      - name: jq
+        run: command -v jq || (sudo apt-get install -y jq || brew install jq)
+      - name: Pruebas
+        run: |
+          status=0
+          for t in tests/*.sh; do
+            [ -e "$t" ] || continue
+            if bash "$t" >"/tmp/out.txt" 2>&1; then echo "PASS $t"; else echo "FAIL $t"; sed 's/^/    /' /tmp/out.txt; status=1; fi
+          done
+          exit $status

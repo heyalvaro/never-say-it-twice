@@ -1,5 +1,6 @@
 # Una ronda de trabajo: Claude Lead revisa y prioriza, después Claude implementador construye.
-# Corre cada hora y también a mano (Actions > Round > Run workflow).
+# Al terminar una ronda con avance, encadena la siguiente de inmediato. El cron de cada hora queda como respaldo
+# (por ejemplo, cuando se agota el límite de uso y luego se libera). También corre a mano (Actions > Round > Run workflow).
 # Si Alvaro abre o etiqueta él mismo un issue con `lead-review`, se salta el lead y va directo a implementar.
 #
 # Frenos:
@@ -22,11 +23,12 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  MAX_ROUNDS_PER_DAY: "14"
+  MAX_ROUNDS_PER_DAY: "30"
 
 jobs:
   gate:
-    if: vars.AUTOPILOT != 'off' && (github.event_name != 'issues' || github.event.label.name == 'lead-review')
+    # Por issue solo cuando Alvaro mismo pone la etiqueta (las etiquetas que pone la app de Claude no disparan rondas extra).
+    if: vars.AUTOPILOT != 'off' && (github.event_name != 'issues' || (github.event.label.name == 'lead-review' && github.event.sender.login == github.repository_owner))
     runs-on: ubuntu-latest
     permissions:
       issues: read
@@ -68,9 +70,20 @@ jobs:
           git config user.name "Claude Lead"
           git config user.email "noreply@anthropic.com"
           if git ls-remote --exit-code --heads origin dev >/dev/null; then git checkout -B dev origin/dev; else git checkout -b dev && git push -u origin dev; fi
+          # Trae a dev los cambios de reglas y workflows que Alvaro hace en main (merge, nunca rebase).
+          git merge --no-edit origin/main && git push origin dev
+      - name: Limpiar token (quita espacios y saltos de línea que se cuelan al copiarlo)
+        env:
+          RAW: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          t=$(printf '%s' "$RAW" | tr -d '[:space:]')
+          echo "::add-mask::$t"
+          case "$t" in sk-ant-oat01-*) echo "Token con formato correcto (${#t} caracteres)";; *) echo "::error::El secreto no empieza con sk-ant-oat01-"; exit 1;; esac
+          echo "CLAUDE_TOKEN=$t" >> "$GITHUB_ENV"
       - uses: anthropics/claude-code-action@v1
         with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_code_oauth_token: ${{ env.CLAUDE_TOKEN }}
+          show_full_output: true
           prompt: |
             Eres Claude Lead, el tech lead de este proyecto. No escribes código del plugin.
             Lee CLAUDE.md, PLAN.md, PROGRESS.md, el código en solution/ y tests/, y el último issue `lead-review`
@@ -79,9 +92,11 @@ jobs:
 
             Decide la siguiente ronda:
             - Si el implementador todavía no respondió al último lead-review abierto, no abras otro: termina.
-            - Si un hito quedó completo con su prueba pasando, abre un issue con las etiquetas `lead-review` y
-              `needs-alvaro` titulado "Hito Mx listo para revisión", explicando qué revisar y cómo probarlo. Termina.
-            - Si no, cierra el lead-review anterior y abre uno nuevo con la etiqueta `lead-review` con:
+            - Si un hito quedó completo con su prueba pasando, abre un issue con la etiqueta `milestone-ready`
+              (NO `needs-alvaro`, NO `lead-review`) titulado "Hito Mx listo para revisión", con qué revisar y cómo
+              probarlo. Alvaro los revisa al final; el trabajo NO se detiene. Sigue con el punto siguiente.
+            - Usa `needs-alvaro` solo para decisiones reales: alcance, algo irreversible o dudas sobre las reglas.
+            - Cierra el lead-review anterior y abre uno nuevo con la etiqueta `lead-review` con:
               1) Estado frente al plan. 2) Qué falta para el hito actual. 3) Qué dejó de ser cierto
               (docs o plan que no coinciden con el código). 4) Los 3 riesgos principales. 5) Las 3 prioridades
               siguientes, concretas, verificables y en orden.
@@ -98,10 +113,11 @@ jobs:
     needs: [gate, lead]
     if: always() && needs.gate.outputs.go == 'true' && (needs.lead.result == 'success' || needs.lead.result == 'skipped')
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     permissions:
       contents: write
       issues: write
+      actions: write
       id-token: write
     steps:
       - name: ¿Hay trabajo?
@@ -124,24 +140,53 @@ jobs:
           git config user.name "Claude Implementer"
           git config user.email "noreply@anthropic.com"
           if git ls-remote --exit-code --heads origin dev >/dev/null; then git checkout -B dev origin/dev; else git checkout -b dev && git push -u origin dev; fi
+          # Trae a dev los cambios de reglas y workflows que Alvaro hace en main (merge, nunca rebase).
+          git merge --no-edit origin/main && git push origin dev
+      - if: steps.w.outputs.work == 'true'
+        name: Limpiar token (quita espacios y saltos de línea que se cuelan al copiarlo)
+        env:
+          RAW: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          t=$(printf '%s' "$RAW" | tr -d '[:space:]')
+          echo "::add-mask::$t"
+          case "$t" in sk-ant-oat01-*) echo "Token con formato correcto (${#t} caracteres)";; *) echo "::error::El secreto no empieza con sk-ant-oat01-"; exit 1;; esac
+          echo "CLAUDE_TOKEN=$t" >> "$GITHUB_ENV"
       - if: steps.w.outputs.work == 'true'
         uses: anthropics/claude-code-action@v1
         with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_code_oauth_token: ${{ env.CLAUDE_TOKEN }}
+          show_full_output: true
           prompt: |
             Eres el implementador. Lee CLAUDE.md y PLAN.md antes de empezar y síguelos.
             Atiende el issue #${{ steps.w.outputs.issue }} (lead-review). Léelo con
             gh api repos/${{ github.repository }}/issues/${{ steps.w.outputs.issue }} y sus comentarios con .../comments.
 
-            1. Implementa sus prioridades en orden (máximo 3) en la rama `dev`, dentro de solution/ y tests/.
+            1. Implementa sus prioridades en orden en la rama `dev`, dentro de solution/ y tests/. Si terminas y te sobra
+               margen, sigue con lo siguiente del mismo hito según PLAN.md: avanza lo más que puedas en esta corrida.
             2. Cada cambio de comportamiento lleva una prueba en tests/ que corre con `bash tests/<archivo>.sh`. Córrelas.
             3. Actualiza PROGRESS.md. Commits pequeños y claros. `git push origin dev`.
             4. Comenta en el issue: qué hiciste (con hashes), qué pruebas pasan, qué NO hiciste y por qué, y desacuerdos.
-            5. Si necesitas una decisión de Alvaro, pon la etiqueta `needs-alvaro` y explica la pregunta.
+            5. No pidas aprobación por hito: Claude Lead marca los hitos listos con `milestone-ready` y el trabajo sigue.
+               Usa `needs-alvaro` solo si necesitas una decisión real de Alvaro (alcance, algo irreversible, reglas).
 
             Work log: no hubo mensajes de la persona en esta corrida. Agrega una entrada en .worklog/ siguiendo
             CLAUDE.md, con "Their words:" igual a "(corrida automática del implementador en GitHub Actions, issue
             #${{ steps.w.outputs.issue }}; sin mensajes de Alvaro)". Inclúyela en tu último commit.
           claude_args: |
-            --max-turns 80
-            --allowedTools Edit,Read,Write,Glob,Grep,Bash(date -u:*),Bash(git add:*),Bash(git commit:*),Bash(git status),Bash(git diff:*),Bash(git log:*),Bash(git push origin dev),Bash(gh api repos/*),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(bash tests/*),Bash(bash solution/*),Bash(chmod +x:*),Bash(./check),Bash(jq:*),Bash(mkdir:*),Bash(ls:*)
+            --max-turns 150
+            --allowedTools Edit,Read,Write,Glob,Grep,Bash(date -u:*),Bash(git add:*),Bash(git commit:*),Bash(git status),Bash(git diff:*),Bash(git log:*),Bash(git push origin dev),Bash(git pull --no-rebase origin dev),Bash(gh api repos/*),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(bash tests/*),Bash(bash solution/*),Bash(chmod +x:*),Bash(./check),Bash(jq:*),Bash(mkdir:*),Bash(ls:*)
+      - name: Encadenar la siguiente ronda si hubo avance
+        if: success() && steps.w.outputs.work == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          git fetch -q origin dev
+          new=$(git log --since='70 minutes ago' --format=%H origin/dev -- solution tests | wc -l)
+          blocked=$(gh api "repos/$R/issues?labels=needs-alvaro&state=open" --jq 'length')
+          echo "commits nuevos en solution/tests: $new, needs-alvaro: $blocked"
+          if [ "$new" -gt 0 ] && [ "$blocked" -eq 0 ]; then
+            gh workflow run round.yml --repo "$R" --ref main && echo "Siguiente ronda lanzada"
+          else
+            echo "Sin avance o bloqueado: no encadeno (el cron de cada hora sigue de respaldo)"
+          fi
