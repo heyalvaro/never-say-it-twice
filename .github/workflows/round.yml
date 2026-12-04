@@ -139,7 +139,7 @@ jobs:
           claude_args: |
             --max-turns 40
             --permission-mode default
-            --allowedTools Read,Glob,Grep,Write,Edit,Bash(date -u:*),Bash(bash tests/*),Bash(ls:*)
+            --allowedTools Read,Glob,Grep,Write,Edit,Bash(date -u:*),Bash(bash tests/*),Bash(bash tests/:*),Bash(ls:*)
       - name: Aplicar la decisión del lead
         env:
           GH_TOKEN: ${{ github.token }}
@@ -257,7 +257,7 @@ jobs:
           claude_args: |
             --max-turns 150
             --permission-mode default
-            --allowedTools Edit,Read,Write,Glob,Grep,Bash(date -u:*),Bash(git add:*),Bash(git commit:*),Bash(git status),Bash(git diff:*),Bash(git log:*),Bash(bash tests/*),Bash(bash solution/*),Bash(chmod +x:*),Bash(./check),Bash(jq:*),Bash(mkdir:*),Bash(ls:*)
+            --allowedTools Edit,Read,Write,Glob,Grep,Bash(date -u:*),Bash(git add:*),Bash(git commit:*),Bash(git status),Bash(git diff:*),Bash(git log:*),Bash(bash tests/*),Bash(bash tests/:*),Bash(bash solution/*),Bash(bash solution/:*),Bash(chmod +x:*),Bash(./check),Bash(./check:*),Bash(jq:*),Bash(mkdir:*),Bash(ls:*)
       - if: always() && steps.w.outputs.work == 'true'
         name: Publicar el trabajo y la respuesta
         env:
