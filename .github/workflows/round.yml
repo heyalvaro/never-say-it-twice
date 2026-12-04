@@ -70,6 +70,8 @@ jobs:
           git config user.name "Claude Lead"
           git config user.email "noreply@anthropic.com"
           if git ls-remote --exit-code --heads origin dev >/dev/null; then git checkout -B dev origin/dev; else git checkout -b dev && git push -u origin dev; fi
+          # Trae a dev los cambios de reglas y workflows que Alvaro hace en main (merge, nunca rebase).
+          git merge --no-edit origin/main && git push origin dev
       - name: Limpiar token (quita espacios y saltos de línea que se cuelan al copiarlo)
         env:
           RAW: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -138,6 +140,8 @@ jobs:
           git config user.name "Claude Implementer"
           git config user.email "noreply@anthropic.com"
           if git ls-remote --exit-code --heads origin dev >/dev/null; then git checkout -B dev origin/dev; else git checkout -b dev && git push -u origin dev; fi
+          # Trae a dev los cambios de reglas y workflows que Alvaro hace en main (merge, nunca rebase).
+          git merge --no-edit origin/main && git push origin dev
       - if: steps.w.outputs.work == 'true'
         name: Limpiar token (quita espacios y saltos de línea que se cuelan al copiarlo)
         env:
@@ -170,7 +174,7 @@ jobs:
             #${{ steps.w.outputs.issue }}; sin mensajes de Alvaro)". Inclúyela en tu último commit.
           claude_args: |
             --max-turns 150
-            --allowedTools Edit,Read,Write,Glob,Grep,Bash(date -u:*),Bash(git add:*),Bash(git commit:*),Bash(git status),Bash(git diff:*),Bash(git log:*),Bash(git push origin dev),Bash(gh api repos/*),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(bash tests/*),Bash(bash solution/*),Bash(chmod +x:*),Bash(./check),Bash(jq:*),Bash(mkdir:*),Bash(ls:*)
+            --allowedTools Edit,Read,Write,Glob,Grep,Bash(date -u:*),Bash(git add:*),Bash(git commit:*),Bash(git status),Bash(git diff:*),Bash(git log:*),Bash(git push origin dev),Bash(git pull --no-rebase origin dev),Bash(gh api repos/*),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(bash tests/*),Bash(bash solution/*),Bash(chmod +x:*),Bash(./check),Bash(jq:*),Bash(mkdir:*),Bash(ls:*)
       - name: Encadenar la siguiente ronda si hubo avance
         if: success() && steps.w.outputs.work == 'true'
         env:
