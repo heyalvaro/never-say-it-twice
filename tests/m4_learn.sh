@@ -17,6 +17,7 @@ fail "pnpm tset" "ERR_PNPM_NO_SCRIPT Missing script"
 ok "pnpm test"
 [ "$(n)" = 1 ] || { echo "FAIL expected 1 rule, got $(n)"; exit 1; }
 f="$(ls "$t"/.claude/nsit/*.md)"
+grep -E '^(scope|avoid|text|why):' "$f" | cat -e | sed 's/^/rule: /'
 grep -q 'pnpm test' "$f" && grep -q 'pnpm tset' "$f" && grep -q 'Missing script' "$f" || { echo "FAIL rule content"; cat "$f"; exit 1; }
 grep -q '^scope: "tool:Bash"' "$f" || { echo "FAIL scope"; cat "$f"; exit 1; }
 grep -q '^avoid: "pnpm tset"' "$f" || { echo "FAIL avoid not saved"; echo "--- $f"; cat "$f"; ls -la "$t/.claude/nsit"; exit 1; }

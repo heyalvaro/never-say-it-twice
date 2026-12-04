@@ -7,7 +7,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 input="$(cat)"
 cwd="$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)"
 [ -n "${CLAUDE_PROJECT_DIR:-}" ] || { [ -z "$cwd" ] || export CLAUDE_PROJECT_DIR="$cwd"; }
-cmd="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null | tr '\r\n' '  ' | nsit_redact)"
+cmd="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null | tr '\r\n' '  ' | sed -E 's/^ +| +$//g' | nsit_redact)"
 err="$(printf '%s' "$input" | jq -r '.error // .tool_response.stderr // ""' 2>/dev/null | head -n 1 | cut -c1-200 | nsit_redact)"
 [ -n "$cmd" ] || exit 0
 key="$(nsit_cmd_key "$cmd")"; [ -n "$key" ] || exit 0

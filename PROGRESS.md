@@ -3,9 +3,9 @@
 - [x] M1 Recordar qué se acordó y por qué (hooks, save-rule con filtro de secretos, skill record-rule; pruebas tests/m1_*.sh)
 - [x] M2 Saber cuándo una regla deja de aplicar (evaluate-until.sh, detect-stale.sh, cableados en SessionStart y PreToolUse; pruebas tests/m2_*.sh)
 - [x] M3 Aplicar la regla solo donde corresponde (scope-match en lib.sh, inyección en pre-tool-use.sh; pruebas tests/m3_scope.sh)
-- [ ] M4 Aprender de lo que falló (PostToolUseFailure y PostToolUse en Bash guardan la corrección como regla con `avoid` = comando fallido; tests/m4_learn.sh falla en Linux en la línea `avoid`; la prueba ahora imprime la regla al fallar; marcar [x] cuando `Tests` pase)
-- [ ] M5 Mantener las instrucciones limpias (código y tests/m5_clean.sh escritos en la ronda 5, SIN EJECUTAR: el permiso de Bash negó `bash tests/...`; marcar [x] cuando el workflow `Tests` los pase)
-- [ ] M6 Impedir que una regla se rompa otra vez (código y tests/m6_block.sh escritos en la ronda 5, SIN EJECUTAR; igual que M5)
+- [ ] M4 Aprender de lo que falló (PostToolUseFailure y PostToolUse en Bash guardan la corrección como regla con `avoid` = comando fallido; causa hallada en la ronda 7: el `tr` dejaba un espacio final en el comando y `avoid` salía como "pnpm tset "; ya se recorta en ambos hooks; SIN EJECUTAR en esta ronda, marcar [x] cuando `Tests` pase)
+- [x] M5 Mantener las instrucciones limpias (tests/m5_clean.sh pasa en Linux)
+- [x] M6 Impedir que una regla se rompa otra vez (tests/m6_block.sh pasa en Linux)
 - [ ] M7 Entrega (README propio escrito; falta correr ./check y el video)
 
 ## Notas

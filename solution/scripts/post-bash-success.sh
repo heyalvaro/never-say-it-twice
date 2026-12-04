@@ -8,7 +8,7 @@ cwd="$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)"
 [ -n "${CLAUDE_PROJECT_DIR:-}" ] || { [ -z "$cwd" ] || export CLAUDE_PROJECT_DIR="$cwd"; }
 p="$(nsit_rules_dir)/.pending"
 [ -d "$p" ] || exit 0
-good="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null | tr '\r\n' '  ' | nsit_redact)"
+good="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null | tr '\r\n' '  ' | sed -E 's/^ +| +$//g' | nsit_redact)"
 [ -n "$good" ] || exit 0
 [ -f "$p/last" ] || exit 0
 # The fix must be the very next successful command and use the same program; anything else drops the failure.
