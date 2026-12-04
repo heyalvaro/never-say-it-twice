@@ -42,4 +42,14 @@ rc=0; edit_call "$t/gen/a.js" >/dev/null 2>&1 || rc=$?
 # A rule whose scope does not match never blocks, even if avoid text matches.
 "$S/save-rule.sh" --text "Docs only: avoid make clean" --why "slow" --scope "docs/**" --avoid "make clean" >/dev/null
 for i in 1 2 3 4; do bash_call "make clean" >/dev/null 2>&1 || { echo "FAIL out-of-scope blocked"; exit 1; }; done
+
+# Empty scope with avoid: applies project-wide, but only to the avoided action, never to other work.
+"$S/save-rule.sh" --text "Never run terraform apply" --why "prod is shared" --scope "" --avoid "terraform apply" >/dev/null
+for c in "ls" "git status" "terraform plan" "pnpm test"; do
+  for i in 1 2 3; do bash_call "$c" >/dev/null 2>&1 || { echo "FAIL empty scope blocked: $c"; exit 1; }; done
+done
+for i in 1 2 3; do edit_call "$t/src/a.js" >/dev/null 2>&1 || { echo "FAIL empty scope blocked an edit"; exit 1; }; done
+bash_call "terraform apply" >/dev/null 2>&1; bash_call "terraform apply" >/dev/null 2>&1
+rc=0; bash_call "terraform apply" >/dev/null 2>&1 || rc=$?
+[ "$rc" = 2 ] || { echo "FAIL empty scope avoid not blocked, rc=$rc"; exit 1; }
 echo "PASS m6_block"
