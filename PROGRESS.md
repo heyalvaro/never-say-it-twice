@@ -1,5 +1,20 @@
 # Progress
 
+## v2 (2026-12-04, tras investigación y code review independiente)
+
+Rehecho para corregir los fallos reales que encontró la revisión: reglas falsas que bloqueaban comandos legítimos, `until` que nunca vencía, `stale` falso en proyectos grandes, fuga de secretos, dependencia de `jq`, bloqueo evadible con `sudo`/`npm i`/`bash -c`.
+
+- [x] M1 Recordar: detección EN/ES más amplia, `--who` y `--quote`, hook `Stop` que pide registrar o descartar (tests/m1_remember.sh)
+- [x] M2 Cuándo deja de aplicar: `until` estricto (rechaza texto libre), `branch-merged` con base, `stale` por archivo movido (con pista) o carpeta borrada, auditoría de `CLAUDE.md`, `nsit.sh end` (tests/m2_ends.sh)
+- [x] M3 Alcance: carpetas y `*.ext` normalizados, inyección una vez por sesión en Edit/Write/Read/Bash (tests/m3_scope.sh)
+- [x] M4 Aprender: typo de subcomando y paso faltante, con el error real; nunca bloquea; pares sin relación y reintentos flaky no se guardan (tests/m4_learn.sh)
+- [x] M5 Limpieza: duplicado actualiza, contradicción reemplaza, propuesta concreta para `CLAUDE.md`, `INDEX.md` (tests/m5_clean.sh)
+- [x] M6 Bloqueo: desde el primer intento, con motivo; resistente a `sudo`, `env`, rutas, alias, `bash -c`, cadenas (tests/m6_block.sh)
+- [x] Secretos (tests/secrets.sh), contrato de hooks con y sin `jq` (tests/hooks_contract.sh), flujo completo (tests/e2e_flow.sh)
+- [ ] M7 Entrega: README v2 listo, `./check` sin FAIL (2026-12-04). Falta: workflow `Tests` en macOS, video, repo público, formulario.
+
+## Historial v1
+
 - [x] M1 Recordar qué se acordó y por qué (hooks, save-rule con filtro de secretos, skill record-rule; pruebas tests/m1_*.sh)
 - [x] M2 Saber cuándo una regla deja de aplicar (evaluate-until.sh, detect-stale.sh, cableados en SessionStart y PreToolUse; pruebas tests/m2_*.sh)
 - [x] M3 Aplicar la regla solo donde corresponde (scope-match en lib.sh, inyección en pre-tool-use.sh; pruebas tests/m3_scope.sh)

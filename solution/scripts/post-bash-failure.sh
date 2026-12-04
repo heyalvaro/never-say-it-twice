@@ -1,33 +1,37 @@
 #!/usr/bin/env bash
-# PostToolUseFailure hook (Bash): remember the failed command until a similar one succeeds (M4).
-# Pending failures live in .claude/nsit/.pending/ (not *.md, so they are never recalled as rules).
+# PostToolUseFailure hook (Bash): remember the failed command and its real error, so that when the fix is
+# found the lesson can be kept. The same command failing 3 times in a row becomes a rule by itself.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 input="$(cat)"
-cwd="$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)"
+cwd="$(nsit_jget "$input" cwd)"
 [ -n "${CLAUDE_PROJECT_DIR:-}" ] || { [ -z "$cwd" ] || export CLAUDE_PROJECT_DIR="$cwd"; }
-cmd="$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null | tr '\r\n' '  ' | sed -E 's/^ +| +$//g' | nsit_redact)"
-err="$(printf '%s' "$input" | jq -r '.error // .tool_response.stderr // ""' 2>/dev/null | head -n 1 | cut -c1-200 | nsit_redact)"
+cmd="$(nsit_jget "$input" command | tr '\r\n' '  ' | sed -E 's/  +/ /g; s/^ +| +$//g' | nsit_redact)"
 [ -n "$cmd" ] || exit 0
+root="${CLAUDE_PLUGIN_ROOT:-$(nsit_root)}"
+case "$cmd" in *"$root/scripts/"*) exit 0 ;; esac
+raw="$(nsit_jget "$input" error)"; [ -n "$raw" ] || raw="$(nsit_jget "$input" stderr)"
+# The real error, not "Exit code 1": first meaningful lines.
+err="$(printf '%s\n' "$raw" | grep -Ev '^[[:space:]]*$|^(Exit code|exit code|Error: Command failed|Command failed)' | head -n 2 | tr '\n' ' ' | cut -c1-220 | nsit_redact)"
+[ -n "$err" ] || err="$(printf '%s' "$raw" | head -n 1 | cut -c1-120 | nsit_redact)"
 key="$(nsit_cmd_key "$cmd")"; [ -n "$key" ] || exit 0
-p="$(nsit_rules_dir)/.pending"; mkdir -p "$p"
-printf '%s\n%s\n%s\n' "$key" "$cmd" "$err" > "$p/last"   # only the latest failure is kept
+st="$(nsit_state_dir)"; mkdir -p "$st"
+printf '%s\n%s\n%s\n' "$key" "$cmd" "$err" > "$st/failed"
 
 # Extension: the same command failing NSIT_REPEAT_FAILS times (default 3) in a row becomes a rule.
-# Counter file: .pending/count.<cksum of the command>; line 1 = count, line 2 = command.
 limit="${NSIT_REPEAT_FAILS:-3}"; case "$limit" in ''|*[!0-9]*) limit=3 ;; esac
 sum="$(printf '%s' "$cmd" | cksum | awk '{print $1}')"
-n=0; [ ! -f "$p/count.$sum" ] || n="$(sed -n 1p "$p/count.$sum")"
+n=0; [ ! -f "$st/count.$sum" ] || n="$(sed -n 1p "$st/count.$sum")"
 case "$n" in ''|*[!0-9]*) n=0 ;; esac
 n=$((n+1))
-for c in "$p"/count.*; do [ -f "$c" ] && [ "$c" != "$p/count.$sum" ] && rm -f "$c"; done   # another command failed: streak broken
+for c in "$st"/count.*; do [ -f "$c" ] && [ "$c" != "$st/count.$sum" ] && rm -f "$c"; done
 if [ "$n" -ge "$limit" ]; then
-  rm -f "$p/count.$sum"
-  why="\`$cmd\` failed $n times in a row"; [ -z "$err" ] || why="$why, last error: $err"
-  "$here/save-rule.sh" --text "\`$cmd\` keeps failing: find the cause before running it again" --why "$why" \
-    --source "repeated command failure" --who "claude" --scope "tool:Bash" >/dev/null 2>&1
-else
-  printf '%s\n%s\n' "$n" "$cmd" > "$p/count.$sum"
+  rm -f "$st/count.$sum"
+  NSIT_KEEP_DECISION=1 "$here/save-rule.sh" --text "\`$cmd\` keeps failing here: find the cause before running it again" \
+    --why "it failed $n times in a row${err:+, last error: $err}" --source "repeated command failure" --who "claude" --scope "tool:Bash" >/dev/null 2>&1
+  nsit_emit_context PostToolUseFailure "\`$cmd\` failed $n times in a row, so this is now a kept rule. Find the cause instead of retrying."
+  exit 0
 fi
-exit 0
+printf '%s\n%s\n' "$n" "$cmd" > "$st/count.$sum"
+nsit_emit_context PostToolUseFailure "If you find out how this project really runs this (the right command, a missing step), record it so the next session does not fail the same way: bash \"$root/scripts/save-rule.sh\" --project \"$(nsit_project_dir)\" --text \"...\" --why \"\`$cmd\` failed: ${err:-error}\" --source \"command failure\" --scope \"tool:Bash\""

@@ -1,49 +1,38 @@
 #!/usr/bin/env bash
-set -euo pipefail
-root="$(cd "$(dirname "$0")/.." && pwd)"; S="$root/solution/scripts"
-t="$(mktemp -d)"; export CLAUDE_PROJECT_DIR="$t"; cd "$t"
-d="$t/.claude/nsit"
-save() { "$S/save-rule.sh" --text "$1" --why "r" --scope "${2:-}" 2>"$t/err" >/dev/null; }
-st() { grep -l "^status: $1" "$d"/*.md 2>/dev/null | wc -l | tr -d ' '; }
+# Job 5: keep the instructions clean: replace instead of adding a contradiction; no duplicates.
+set -euo pipefail; . "$(dirname "$0")/helpers.sh"; new_project
 
-# Similar rule in the same scope replaces the old one.
-save "Run the tests with pnpm test before every commit"
-save "Run the tests with pnpm test before each commit"
-[ "$(st active)" = 1 ] && [ "$(st superseded)" = 1 ] || { echo "FAIL similar not replaced"; exit 1; }
-old="$(grep -l '^status: superseded' "$d"/*.md)"
-grep -q '^superseded_by: ' "$old" || { echo "FAIL no superseded_by"; exit 1; }
-newid="$(basename "$(grep -l '^status: active' "$d"/*.md)" .md)"
-grep -q "^superseded_by: $newid\$" "$old" || { echo "FAIL superseded_by wrong"; exit 1; }
+save --text "Use npm for installs" >/dev/null
+out="$(save --text "Use pnpm for installs" --why "we moved to pnpm")"
+case "$out" in *"Replaced older rule (contradicts)"*) ;; *) die "npm/pnpm swap not replaced: $out" ;; esac
+[ "$(status_of "Use npm for installs")" = superseded ] || die "old rule still active"
+grep -q '^superseded_by: ' "$D"/*use-npm-for-installs*.md || die "no superseded_by"
 
-# Contradictory rule marks the old one superseded.
-save "Use npm for installing packages"
-save "Never use npm for installing packages"
-grep -l '^text: "Use npm' "$d"/*.md | xargs grep -q '^status: superseded' || { echo "FAIL contradiction"; exit 1; }
+save --text "Run \`npm test\` before committing" >/dev/null
+save --text "Run \`pnpm test\` before committing" >/dev/null
+[ "$(status_of "Run \`npm test\` before committing")" = superseded ] || die "command swap not replaced"
+save --text "Use tabs for indentation" >/dev/null
+save --text "Use 2 spaces for indentation" >/dev/null
+[ "$(status_of "Use tabs for indentation")" = superseded ] || die "tabs/spaces not replaced"
 
-# Different scope never replaces; unrelated text never replaces.
-before="$(st active)"
-save "Never use npm for installing packages" "docs/**"
-[ "$(st active)" = $((before+1)) ] || { echo "FAIL other scope replaced"; exit 1; }
-before="$(st active)"
-save "Keep API responses under 200ms"
-[ "$(st active)" = $((before+1)) ] || { echo "FAIL unrelated replaced"; exit 1; }
-# Similar word sets but different tool (pnpm vs npm install) must not be conflated.
-save "Install dependencies with pnpm install"
-before="$(st active)"
-save "Deploy the staging site with make deploy"
-[ "$(st active)" = $((before+1)) ] || { echo "FAIL deploy replaced"; exit 1; }
+# Different prohibitions stay separate rules.
+save --text "Do not use mocks in tests" >/dev/null
+save --text "Do not use any types in tests" >/dev/null
+[ "$(status_of "Do not use mocks in tests")" = active ] || die "different prohibition wrongly merged"
 
-# Same wording but a different backticked path or command is another rule.
-save 'Never edit `src/real.ts` by hand'
-before="$(st active)"
-save 'Never edit `src/gone.ts` by hand'
-[ "$(st active)" = $((before+1)) ] || { echo "FAIL different path replaced"; exit 1; }
+# The same rule again updates it; it is not duplicated (even with a new scope).
+save --text "Keep PRs under 400 lines" >/dev/null
+out="$(save --text "Keep PRs under 400 lines" --why "reviews stay fast")"
+case "$out" in *"Already kept"*) ;; *) die "duplicate added" ;; esac
+[ "$(grep -l '^text: "Keep PRs under 400 lines"' "$D"/*.md | wc -l | tr -d ' ')" = 1 ] || die "two files for one rule"
+grep -q '^why: "reviews stay fast"' "$D"/*keep-prs*.md || die "why not filled in on update"
 
-# CLAUDE.md proposal: printed, never applied.
-printf '# Rules\n- Keep logs in /var/log/app\n' > "$t/CLAUDE.md"
-cp "$t/CLAUDE.md" "$t/CLAUDE.md.bak"
-save "Keep logs in /var/log/app"
-save "Never keep logs in /var/log/app"
-grep -q '^PROPOSAL: ' "$t/err" || { echo "FAIL no proposal"; cat "$t/err"; exit 1; }
-cmp -s "$t/CLAUDE.md" "$t/CLAUDE.md.bak" || { echo "FAIL CLAUDE.md edited"; exit 1; }
+# CLAUDE.md lines that the new rule contradicts or repeats come back as a concrete replacement.
+printf '# Project\n\n- Use yarn for installs\n- Always write tests first\n' > CLAUDE.md
+out="$(save --text "Use bun for installs")"
+case "$out" in *'PROPOSAL: CLAUDE.md line 3 contradicts the new rule. Replace "Use yarn for installs" with "Use bun for installs"'*) ;; *) die "no CLAUDE.md proposal: $out" ;; esac
+case "$out" in *"line 4"*) die "unrelated CLAUDE.md line proposed" ;; esac
+
+# The index stays short and shows what was retired and why.
+grep -q '## Retired' "$D/INDEX.md" && grep -q 'Replaced by' "$D/INDEX.md" || die "INDEX does not explain retired rules"
 echo "PASS m5_clean"

@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Manage the rules kept by never-say-it-twice.
+#   nsit.sh list                      active rules (id, rule, where, end condition)
+#   nsit.sh end <id|words> [reason]   end a rule now (its condition was met, or the user said so)
+#   nsit.sh dismiss                   the last message was not a lasting rule: nothing to record
+#   nsit.sh index                     rebuild .claude/nsit/INDEX.md
+# Options: --project /abs/path
+set -uo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+. "$here/lib.sh"
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in --project) export NSIT_PROJECT="${2:-}"; shift 2 ;; *) args+=("$1"); shift ;; esac
+done
+set -- "${args[@]+"${args[@]}"}"
+dir="$(nsit_rules_dir)"
+cmd="${1:-list}"; shift 2>/dev/null || true
+
+case "$cmd" in
+  list)
+    found=0
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue; found=1
+      sc="$(nsit_field scope "$f")"; un="$(nsit_field until "$f")"; av="$(nsit_field avoid "$f")"
+      printf '%s  %s  [applies to: %s] [ends: %s]%s\n' "$(nsit_field id "$f")" "$(nsit_field text "$f")" "${sc:-whole project}" "${un:-never}" "${av:+ [blocks: $av]}"
+    done <<EOF
+$(nsit_active_rules)
+EOF
+    [ "$found" = 1 ] || echo "No active rules." ;;
+  end)
+    key="${1:-}"; reason="${2:-the user said it no longer applies}"
+    [ -n "$key" ] || { echo "nsit end: give a rule id or words from the rule" >&2; exit 64; }
+    lc="$(printf '%s' "$key" | tr '[:upper:]' '[:lower:]')"
+    n=0
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      id="$(nsit_field id "$f")"; t="$(nsit_field text "$f")"
+      case "$id" in "$key"*) ;; *) case "$(printf '%s' "$t" | tr '[:upper:]' '[:lower:]')" in *"$lc"*) ;; *) continue ;; esac ;; esac
+      nsit_set_status "$f" ended "$(printf '%s' "$reason" | nsit_redact)"
+      echo "Ended: $id  $t"; n=$((n+1))
+    done <<EOF
+$(nsit_active_rules)
+EOF
+    [ "$n" -gt 0 ] || { echo "No active rule matches \"$key\". Run: nsit.sh list" >&2; exit 1; }
+    nsit_reindex ;;
+  dismiss) rm -f "$dir/.state/decision"; echo "OK, nothing recorded." ;;
+  index) nsit_reindex; echo "$dir/INDEX.md" ;;
+  *) sed -n '2,7p' "$0"; exit 64 ;;
+esac
