@@ -147,7 +147,18 @@ nsit_relation() {
       uni = nx + ny - inter
       return uni == 0 ? 0 : inter / uni
     }
+    # Backticked fragments (paths, commands) joined in order: different fragments mean a different rule.
+    function ticks(s,   r, p, q) {
+      r = ""
+      while ((p = index(s, "`")) > 0) {
+        s = substr(s, p + 1); q = index(s, "`")
+        if (q == 0) break
+        r = r "|" substr(s, 1, q - 1); s = substr(s, q + 1)
+      }
+      return r
+    }
     BEGIN {
+      if (ticks(ENVIRON["NSIT_A"]) != ticks(ENVIRON["NSIT_B"])) { print "none"; exit }
       words(ENVIRON["NSIT_A"], A, negA); words(ENVIRON["NSIT_B"], B, negB)
       j = jacc(A, B)
       if ((negA[0] + 0) != (negB[0] + 0)) print (j >= 0.4 ? "contradicts" : "none")

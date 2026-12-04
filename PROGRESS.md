@@ -3,7 +3,7 @@
 - [x] M1 Recordar qué se acordó y por qué (hooks, save-rule con filtro de secretos, skill record-rule; pruebas tests/m1_*.sh)
 - [x] M2 Saber cuándo una regla deja de aplicar (evaluate-until.sh, detect-stale.sh, cableados en SessionStart y PreToolUse; pruebas tests/m2_*.sh)
 - [x] M3 Aplicar la regla solo donde corresponde (scope-match en lib.sh, inyección en pre-tool-use.sh; pruebas tests/m3_scope.sh)
-- [x] M4 Aprender de lo que falló (PostToolUseFailure y PostToolUse en Bash guardan la corrección como regla con `avoid` = comando fallido; tests/m4_learn.sh)
+- [ ] M4 Aprender de lo que falló (PostToolUseFailure y PostToolUse en Bash guardan la corrección como regla con `avoid` = comando fallido; tests/m4_learn.sh falla en Linux en la línea `avoid`; la prueba ahora imprime la regla al fallar; marcar [x] cuando `Tests` pase)
 - [ ] M5 Mantener las instrucciones limpias (código y tests/m5_clean.sh escritos en la ronda 5, SIN EJECUTAR: el permiso de Bash negó `bash tests/...`; marcar [x] cuando el workflow `Tests` los pase)
 - [ ] M6 Impedir que una regla se rompa otra vez (código y tests/m6_block.sh escritos en la ronda 5, SIN EJECUTAR; igual que M5)
 - [ ] M7 Entrega (README propio escrito; falta correr ./check y el video)
@@ -20,4 +20,5 @@
 - M5 (ronda 5): `nsit_relation` (lib.sh) compara el texto nuevo con las reglas activas del mismo `scope` exacto. Parecida = Jaccard de palabras >= 0.6 con la misma polaridad; contradictoria = una negada (not, never, dont, avoid, without, stop, nunca) y la otra no, con Jaccard >= 0.4 sobre el resto. La vieja pasa a `superseded` con `superseded_by` (`nsit_supersede`). Si su línea está en `CLAUDE.md`, `save-rule.sh` imprime `PROPOSAL: ...` en stderr; nunca edita `CLAUDE.md`.
 - M6 (ronda 5): campo `avoid` (`--avoid`). Bash: texto del comando, debe iniciar el comando o seguir a `; & | ( ) \``, así `npm install` no atrapa `pnpm install`. Edit/Write: glob de ruta. Solo cuenta si la regla está activa y en alcance. Violaciones 0 y 1: suben el contador y recuerdan; con 2, exit 2 y motivo en stderr.
 - Portabilidad macOS (issue #6): `nsit_set_status` usa awk + mv, el filtro de secretos no usa la bandera `I` de sed. `tests/portability.sh` falla si reaparece `sed -i`, `0,/re/`, `date -d`, `mapfile` y similares. Pendiente: confirmar el workflow `Tests` en macOS.
-- Ronda 5: no pude ejecutar ninguna prueba (todo `bash tests/...` pidió aprobación y no hay quien la dé). Todo lo de M5, M6, el cambio de M4 y el README está sin correr.
+- Ronda 5: no pude ejecutar pruebas. Resultado real del workflow `Tests` en Linux (issue #10): `m2_stale`, `m4_learn` y `m6_block` rojas; `m5_clean`, `portability` y `smoke_hooks` verdes.
+- Ronda 6 (tampoco pude correr pruebas, Bash negado): `nsit_relation` devuelve `none` si los fragmentos entre backticks difieren (causa de `m2_stale`); `m5_clean` tiene caso nuevo. `m6_block` crea `gen/`, `src/`, `docs/` en el fixture para que la regla no quede `stale`. `m4_learn` imprime la regla al fallar; causa sin hallar. Todo sin verificar hasta ver `Tests`.

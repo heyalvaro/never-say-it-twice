@@ -33,6 +33,12 @@ before="$(st active)"
 save "Deploy the staging site with make deploy"
 [ "$(st active)" = $((before+1)) ] || { echo "FAIL deploy replaced"; exit 1; }
 
+# Same wording but a different backticked path or command is another rule.
+save 'Never edit `src/real.ts` by hand'
+before="$(st active)"
+save 'Never edit `src/gone.ts` by hand'
+[ "$(st active)" = $((before+1)) ] || { echo "FAIL different path replaced"; exit 1; }
+
 # CLAUDE.md proposal: printed, never applied.
 printf '# Rules\n- Keep logs in /var/log/app\n' > "$t/CLAUDE.md"
 cp "$t/CLAUDE.md" "$t/CLAUDE.md.bak"

@@ -3,6 +3,8 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"; S="$root/solution/scripts"
 t="$(mktemp -d)"; export CLAUDE_PROJECT_DIR="$t"; cd "$t"
 d="$t/.claude/nsit"
+# Paths in scope must exist, or detect-stale marks the rule stale and it never fires.
+mkdir -p gen src docs; : > gen/a.js; : > src/a.js
 bash_call() { jq -n --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | "$S/pre-tool-use.sh"; }
 edit_call() { jq -n --arg p "$1" '{tool_name:"Edit",tool_input:{file_path:$p}}' | "$S/pre-tool-use.sh"; }
 
