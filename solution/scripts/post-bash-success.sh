@@ -18,5 +18,5 @@ rm -f "$p/last"
 [ "$bad" != "$good" ] || exit 0   # same command now works: it was a flaky failure, not a lesson
 why="\`$bad\` failed"; [ -z "$err" ] || why="$why with: $err"
 "$here/save-rule.sh" --text "Use \`$good\` instead of \`$bad\`" --why "$why" \
-  --source "command failure, later fixed" --who "claude" --scope "tool:Bash" >/dev/null 2>&1
+  --source "command failure, later fixed" --who "claude" --scope "tool:Bash" --avoid "$bad" >/dev/null 2>&1
 exit 0

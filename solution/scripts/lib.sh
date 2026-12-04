@@ -123,3 +123,70 @@ nsit_cmd_key() {
   [ -n "$a" ] || return 0
   basename -- "$a" | tr -c 'A-Za-z0-9_\n-' '_' | cut -c1-60
 }
+
+# Relation between a new rule text and an old one: prints similar | contradicts | none.
+#   similar:      word overlap (Jaccard) >= 0.6 and both negated or both not negated
+#   contradicts:  one is negated (not, never, dont, avoid...) and the other is not, with overlap >= 0.4
+#                 over the remaining (content) words
+nsit_relation() {
+  NSIT_A="$1" NSIT_B="$2" awk '
+    function words(s, set, neg,   n, i, a, w, c) {
+      s = tolower(s); gsub(/[\047`]/, "", s); gsub(/[^a-z0-9]+/, " ", s)
+      n = split(s, a, " "); c = 0
+      for (i = 1; i <= n; i++) {
+        w = a[i]
+        if (w ~ /^(not|never|no|dont|cant|wont|avoid|without|stop|nunca)$/) { neg[0] = 1; continue }
+        if (!(w in set)) { set[w] = 1; c++ }
+      }
+      return c
+    }
+    function jacc(x, y,   k, inter, uni, nx, ny) {
+      inter = 0; nx = 0; ny = 0
+      for (k in x) { nx++; if (k in y) inter++ }
+      for (k in y) ny++
+      uni = nx + ny - inter
+      return uni == 0 ? 0 : inter / uni
+    }
+    BEGIN {
+      words(ENVIRON["NSIT_A"], A, negA); words(ENVIRON["NSIT_B"], B, negB)
+      j = jacc(A, B)
+      if ((negA[0] + 0) != (negB[0] + 0)) print (j >= 0.4 ? "contradicts" : "none")
+      else print (j >= 0.6 ? "similar" : "none")
+    }'
+}
+
+# Mark a rule superseded: nsit_supersede <file> <new-id>
+nsit_supersede() {
+  local tmp="$1.tmp.$$"
+  awk -v by="$2" '!d && /^status: /{print "status: superseded"; print "superseded_by: " by; d=1; next} {print}' "$1" > "$tmp" && mv "$tmp" "$1"
+}
+
+# Increment the violations counter of a rule file and print the new value.
+nsit_bump_violations() {
+  local v tmp="$1.tmp.$$"
+  v="$(nsit_field violations "$1")"; case "$v" in ''|*[!0-9]*) v=0 ;; esac
+  v=$((v+1))
+  awk -v v="$v" '!d && /^violations: /{print "violations: " v; d=1; next} {print}' "$1" > "$tmp" && mv "$tmp" "$1"
+  printf '%s' "$v"
+}
+
+# Does an action repeat what a rule says to avoid? nsit_avoid_match <avoid> <tool> <path> <command>
+# Bash: `avoid` is command text; it must start the command or follow a separator (; & | ( `), then end
+# or be followed by a space. So `npm install` matches `cd x && npm install y`, never `pnpm install`.
+# Other tools: `avoid` is a path glob, matched against file_path.
+nsit_avoid_match() {
+  local avoid="$1" tool="$2" path="$3" cmd="$4" segs seg sep nl=$'\n'
+  [ -n "$avoid" ] || return 1
+  if [ "$tool" = "Bash" ]; then
+    segs="$cmd"
+    for sep in ';' '&' '|' '(' ')' '`'; do segs="${segs//"$sep"/$nl}"; done
+    while IFS= read -r seg; do
+      seg="${seg#"${seg%%[![:space:]]*}"}"
+      [ "$seg" = "$avoid" ] && return 0
+      case "$seg" in "$avoid "*) return 0 ;; esac
+    done <<<"$segs"
+    return 1
+  fi
+  [ -n "$path" ] || return 1
+  nsit_scope_match "$avoid" "$tool" "$path" ""
+}

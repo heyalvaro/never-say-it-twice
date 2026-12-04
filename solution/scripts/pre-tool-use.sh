@@ -22,6 +22,18 @@ for f in "$dir"/*.md; do
   [ -f "$f" ] || continue
   [ "$(nsit_field status "$f")" = "active" ] || continue
   nsit_scope_match "$(nsit_field scope "$f")" "$tool" "$path" "$cmd" || continue
+  # M6: repeating what the rule says to avoid. Violations 0 and 1 only remind; at 2 the action is blocked.
+  av="$(nsit_field avoid "$f")"
+  if nsit_avoid_match "$av" "$tool" "$path" "$cmd"; then
+    v="$(nsit_field violations "$f")"; case "$v" in ''|*[!0-9]*) v=0 ;; esac
+    if [ "$v" -ge 2 ]; then
+      echo "Blocked by project rule: $(nsit_field text "$f") (broken $v times already; why: $(nsit_field why "$f"))" >&2
+      exit 2
+    fi
+    nv="$(nsit_bump_violations "$f")"
+    out="${out}- REMINDER $nv/2, repeating this will be blocked: $(nsit_field text "$f")"$'\n'
+    continue
+  fi
   line="- $(nsit_field text "$f")"
   w="$(nsit_field why "$f")"; [ -z "$w" ] || line="$line (why: $w)"
   out="$out$line"$'\n'
