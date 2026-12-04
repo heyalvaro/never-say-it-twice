@@ -23,7 +23,7 @@ on:
     types: [labeled]
 
 env:
-  MAX_RUNS_PER_DAY: "40"
+  MAX_RUNS_PER_DAY: "60"
   BOTS: "github-actions[bot] claude[bot]"
 
 jobs:
