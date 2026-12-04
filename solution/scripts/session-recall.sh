@@ -6,7 +6,9 @@ here="$(cd "$(dirname "$0")" && pwd)"
 dir="$(nsit_rules_dir)"
 [ -d "$dir" ] || exit 0
 
-field() { awk -v k="$1" 'NR>1&&/^---$/{exit} NR>1{i=index($0,": "); if(substr($0,1,i-1)==k){v=substr($0,i+2); gsub(/^"|"$/,"",v); gsub(/\\"/,"\"",v); print v; exit}}' "$2"; }
+"$here/evaluate-until.sh"; "$here/detect-stale.sh"
+
+field() { nsit_field "$@"; }
 
 out=""
 for f in "$dir"/*.md; do

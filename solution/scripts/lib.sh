@@ -28,3 +28,39 @@ nsit_redact() {
     -e 's/([Bb]earer )[A-Za-z0-9._~+\/=-]{16,}/\1[removed]/g' \
     -e 's/((api[_-]?key|secret|token|password|passwd|pwd)[A-Za-z0-9_]*[ ]*[=:][ ]*)[^ ,;]+/\1[removed]/Ig'
 }
+
+# Read one frontmatter field of a rule file: nsit_field <key> <file>
+nsit_field() { awk -v k="$1" 'NR>1&&/^---$/{exit} NR>1{i=index($0,": "); if(substr($0,1,i-1)==k){v=substr($0,i+2); gsub(/^"|"$/,"",v); gsub(/\\"/,"\"",v); print v; exit}}' "$2"; }
+
+# Set the status of a rule file: nsit_set_status <file> <status>
+nsit_set_status() { sed -i "0,/^status: .*/s//status: $2/" "$1"; }
+
+# Strict `until` grammar (exit 0 = the end condition is met, so the rule is over):
+#   date:YYYY-MM-DD        today (UTC) is after that date
+#   branch-merged:NAME     local branch NAME exists and is merged into HEAD
+#   file-exists:PATH       PATH exists in the project
+#   file-missing:PATH      PATH does not exist in the project
+#   text-present:PATH::TXT TXT (fixed string) appears in PATH (file or directory)
+# Anything else, or any error, counts as "not met": a broken condition never ends a rule.
+nsit_until_met() {
+  local cond="$1" kind arg p t
+  kind="${cond%%:*}"; arg="${cond#*:}"
+  [ "$kind" != "$cond" ] || return 1
+  local proj; proj="$(nsit_project_dir)"
+  case "$kind" in
+    date)
+      [[ "$arg" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
+      [[ "$(date -u +%Y-%m-%d)" > "$arg" ]] ;;
+    branch-merged)
+      [ -n "$arg" ] || return 1
+      git -C "$proj" rev-parse --verify -q "refs/heads/$arg" >/dev/null 2>&1 || return 1
+      git -C "$proj" merge-base --is-ancestor "refs/heads/$arg" HEAD 2>/dev/null ;;
+    file-exists) [ -n "$arg" ] && [ -e "$proj/$arg" ] ;;
+    file-missing) [ -n "$arg" ] && [ ! -e "$proj/$arg" ] ;;
+    text-present)
+      p="${arg%%::*}"; t="${arg#*::}"
+      [ "$p" != "$arg" ] && [ -n "$p" ] && [ -n "$t" ] && [ -e "$proj/$p" ] || return 1
+      grep -rqF -- "$t" "$proj/$p" 2>/dev/null ;;
+    *) return 1 ;;
+  esac
+}
