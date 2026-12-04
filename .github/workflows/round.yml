@@ -1,0 +1,147 @@
+# Una ronda de trabajo: Claude Lead revisa y prioriza, después Claude implementador construye.
+# Corre cada hora y también a mano (Actions > Round > Run workflow).
+# Si Alvaro abre o etiqueta él mismo un issue con `lead-review`, se salta el lead y va directo a implementar.
+#
+# Frenos:
+#   - Variable de repo AUTOPILOT=off: no corre nada.
+#   - Un issue abierto con `needs-alvaro`: no corre nada hasta que Alvaro lo resuelva y quite la etiqueta.
+#   - Máximo de rondas por día (MAX_ROUNDS_PER_DAY).
+#   - Nunca toca `main`.
+
+name: Round
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+  issues:
+    types: [labeled]
+
+concurrency:
+  group: round
+  cancel-in-progress: false
+
+env:
+  MAX_ROUNDS_PER_DAY: "14"
+
+jobs:
+  gate:
+    if: vars.AUTOPILOT != 'off' && (github.event_name != 'issues' || github.event.label.name == 'lead-review')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: read
+    outputs:
+      go: ${{ steps.g.outputs.go }}
+      skip_lead: ${{ steps.g.outputs.skip_lead }}
+    steps:
+      - id: g
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          blocked=$(gh api "repos/$R/issues?labels=needs-alvaro&state=open" --jq 'length')
+          today=$(date -u +%Y-%m-%d)
+          rounds=$(gh api "repos/$R/issues?labels=lead-review&state=all&since=${today}T00:00:00Z&per_page=100" \
+                   --jq "[.[] | select(.created_at >= \"${today}\")] | length")
+          echo "needs-alvaro abiertos: $blocked, rondas hoy: $rounds"
+          go=true
+          [ "$blocked" -gt 0 ] && go=false
+          [ "$rounds" -ge "$MAX_ROUNDS_PER_DAY" ] && go=false
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+          [ "${{ github.event_name }}" = "issues" ] && echo "skip_lead=true" >> "$GITHUB_OUTPUT" || echo "skip_lead=false" >> "$GITHUB_OUTPUT"
+
+  lead:
+    needs: gate
+    if: needs.gate.outputs.go == 'true' && needs.gate.outputs.skip_lead != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      issues: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Rama dev
+        run: |
+          git config user.name "Claude Lead"
+          git config user.email "noreply@anthropic.com"
+          if git ls-remote --exit-code --heads origin dev >/dev/null; then git checkout -B dev origin/dev; else git checkout -b dev && git push -u origin dev; fi
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            Eres Claude Lead, el tech lead de este proyecto. No escribes código del plugin.
+            Lee CLAUDE.md, PLAN.md, PROGRESS.md, el código en solution/ y tests/, y el último issue `lead-review`
+            con sus comentarios (gh api repos/${{ github.repository }}/issues?labels=lead-review&state=all&per_page=1
+            y luego .../issues/<n>/comments).
+
+            Decide la siguiente ronda:
+            - Si el implementador todavía no respondió al último lead-review abierto, no abras otro: termina.
+            - Si un hito quedó completo con su prueba pasando, abre un issue con las etiquetas `lead-review` y
+              `needs-alvaro` titulado "Hito Mx listo para revisión", explicando qué revisar y cómo probarlo. Termina.
+            - Si no, cierra el lead-review anterior y abre uno nuevo con la etiqueta `lead-review` con:
+              1) Estado frente al plan. 2) Qué falta para el hito actual. 3) Qué dejó de ser cierto
+              (docs o plan que no coinciden con el código). 4) Los 3 riesgos principales. 5) Las 3 prioridades
+              siguientes, concretas, verificables y en orden.
+            Prioriza terminar las 6 tareas calificadas. Sé directo y breve, en español y sin guiones largos.
+
+            Work log: no hubo mensajes de la persona en esta corrida. Agrega una entrada en .worklog/ siguiendo
+            CLAUDE.md, con "Their words:" igual a "(corrida automática de Claude Lead en GitHub Actions; sin
+            mensajes de Alvaro)". Haz commit solo de esa entrada y `git push origin dev`.
+          claude_args: |
+            --max-turns 40
+            --allowedTools Read,Glob,Grep,Write(/.worklog/**),Bash(date -u:*),Bash(git add .worklog/*),Bash(git commit:*),Bash(git push origin dev),Bash(git log:*),Bash(git diff:*),Bash(gh api repos/*),Bash(gh issue create:*),Bash(gh issue close:*),Bash(gh issue view:*),Bash(gh issue edit:*),Bash(bash tests/*),Bash(./check)
+
+  implement:
+    needs: [gate, lead]
+    if: always() && needs.gate.outputs.go == 'true' && (needs.lead.result == 'success' || needs.lead.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: write
+      issues: write
+      id-token: write
+    steps:
+      - name: ¿Hay trabajo?
+        id: w
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          n=$(gh api "repos/$R/issues?labels=lead-review&state=open&per_page=1" --jq '.[0].number // empty')
+          blocked=$(gh api "repos/$R/issues?labels=needs-alvaro&state=open" --jq 'length')
+          echo "issue=$n" >> "$GITHUB_OUTPUT"
+          if [ -z "$n" ] || [ "$blocked" -gt 0 ]; then echo "work=false" >> "$GITHUB_OUTPUT"; else echo "work=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.w.outputs.work == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - if: steps.w.outputs.work == 'true'
+        name: Rama dev
+        run: |
+          git config user.name "Claude Implementer"
+          git config user.email "noreply@anthropic.com"
+          if git ls-remote --exit-code --heads origin dev >/dev/null; then git checkout -B dev origin/dev; else git checkout -b dev && git push -u origin dev; fi
+      - if: steps.w.outputs.work == 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            Eres el implementador. Lee CLAUDE.md y PLAN.md antes de empezar y síguelos.
+            Atiende el issue #${{ steps.w.outputs.issue }} (lead-review). Léelo con
+            gh api repos/${{ github.repository }}/issues/${{ steps.w.outputs.issue }} y sus comentarios con .../comments.
+
+            1. Implementa sus prioridades en orden (máximo 3) en la rama `dev`, dentro de solution/ y tests/.
+            2. Cada cambio de comportamiento lleva una prueba en tests/ que corre con `bash tests/<archivo>.sh`. Córrelas.
+            3. Actualiza PROGRESS.md. Commits pequeños y claros. `git push origin dev`.
+            4. Comenta en el issue: qué hiciste (con hashes), qué pruebas pasan, qué NO hiciste y por qué, y desacuerdos.
+            5. Si necesitas una decisión de Alvaro, pon la etiqueta `needs-alvaro` y explica la pregunta.
+
+            Work log: no hubo mensajes de la persona en esta corrida. Agrega una entrada en .worklog/ siguiendo
+            CLAUDE.md, con "Their words:" igual a "(corrida automática del implementador en GitHub Actions, issue
+            #${{ steps.w.outputs.issue }}; sin mensajes de Alvaro)". Inclúyela en tu último commit.
+          claude_args: |
+            --max-turns 80
+            --allowedTools Edit,Read,Write,Glob,Grep,Bash(date -u:*),Bash(git add:*),Bash(git commit:*),Bash(git status),Bash(git diff:*),Bash(git log:*),Bash(git push origin dev),Bash(gh api repos/*),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(bash tests/*),Bash(bash solution/*),Bash(chmod +x:*),Bash(./check),Bash(jq:*),Bash(mkdir:*),Bash(ls:*)

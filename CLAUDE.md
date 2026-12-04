@@ -2,6 +2,17 @@
 
 A hackathon entry: a Claude Code plugin, built in `solution/`. `./try-plugin <folder>` tries it on another project; `./check` checks the repo before hand-in.
 
+## Cómo trabajamos
+
+- **Alvaro** es el dueño: decide el alcance, aprueba cada hito y fusiona `dev` en `main`.
+- **Claude Lead** (Claude Code en GitHub Actions) revisa `dev` contra `PLAN.md` y abre issues `lead-review` con las siguientes prioridades.
+- **Claude implementador** (Claude Code en GitHub Actions o en la terminal de Alvaro) atiende el último `lead-review`, trabaja en `dev` y responde en el issue.
+- Nunca push a `main` ni reescritura de historial (nada de rebase, squash o force-push).
+- Mantén `PROGRESS.md` al día. Cada hito necesita una prueba en `tests/` que lo demuestre.
+- Cuando un hito esté completo, o haga falta una decisión de Alvaro, pon la etiqueta `needs-alvaro` en el issue y espera.
+- El plugin no hace llamadas de red ni a modelos externos, y nunca guarda secretos.
+- Escribe en español y sin guiones largos. El código y los mensajes del plugin, en inglés.
+
 <work-log>
 <!-- DO NOT EDIT -->
 Keep a work log in `.worklog/` as you go. It is part of the hand-in.
