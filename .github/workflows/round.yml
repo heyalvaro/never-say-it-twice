@@ -68,9 +68,17 @@ jobs:
           git config user.name "Claude Lead"
           git config user.email "noreply@anthropic.com"
           if git ls-remote --exit-code --heads origin dev >/dev/null; then git checkout -B dev origin/dev; else git checkout -b dev && git push -u origin dev; fi
+      - name: Limpiar token (quita espacios y saltos de línea que se cuelan al copiarlo)
+        env:
+          RAW: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          t=$(printf '%s' "$RAW" | tr -d '[:space:]')
+          echo "::add-mask::$t"
+          case "$t" in sk-ant-oat01-*) echo "Token con formato correcto (${#t} caracteres)";; *) echo "::error::El secreto no empieza con sk-ant-oat01-"; exit 1;; esac
+          echo "CLAUDE_TOKEN=$t" >> "$GITHUB_ENV"
       - uses: anthropics/claude-code-action@v1
         with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_code_oauth_token: ${{ env.CLAUDE_TOKEN }}
           show_full_output: true
           prompt: |
             Eres Claude Lead, el tech lead de este proyecto. No escribes código del plugin.
@@ -126,9 +134,18 @@ jobs:
           git config user.email "noreply@anthropic.com"
           if git ls-remote --exit-code --heads origin dev >/dev/null; then git checkout -B dev origin/dev; else git checkout -b dev && git push -u origin dev; fi
       - if: steps.w.outputs.work == 'true'
+        name: Limpiar token (quita espacios y saltos de línea que se cuelan al copiarlo)
+        env:
+          RAW: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          t=$(printf '%s' "$RAW" | tr -d '[:space:]')
+          echo "::add-mask::$t"
+          case "$t" in sk-ant-oat01-*) echo "Token con formato correcto (${#t} caracteres)";; *) echo "::error::El secreto no empieza con sk-ant-oat01-"; exit 1;; esac
+          echo "CLAUDE_TOKEN=$t" >> "$GITHUB_ENV"
+      - if: steps.w.outputs.work == 'true'
         uses: anthropics/claude-code-action@v1
         with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_code_oauth_token: ${{ env.CLAUDE_TOKEN }}
           show_full_output: true
           prompt: |
             Eres el implementador. Lee CLAUDE.md y PLAN.md antes de empezar y síguelos.
