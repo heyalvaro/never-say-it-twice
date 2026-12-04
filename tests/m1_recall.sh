@@ -5,7 +5,7 @@ t="$(mktemp -d)"; export CLAUDE_PROJECT_DIR="$t"
 [ -z "$("$root/solution/scripts/session-recall.sh")" ] || { echo "FAIL expected empty"; exit 1; }
 "$root/solution/scripts/save-rule.sh" --text "Use pnpm, not npm" --why "npm lockfile breaks CI" --scope "**/package.json" >/dev/null
 f="$("$root/solution/scripts/save-rule.sh" --text "Old rule" --why "x")"
-sed -i 's/^status: active/status: expired/' "$f"
+source "$root/solution/scripts/lib.sh"; nsit_set_status "$f" expired
 out="$("$root/solution/scripts/session-recall.sh")"
 echo "$out" | jq -e '.hookSpecificOutput.hookEventName=="SessionStart"' >/dev/null
 c="$(echo "$out" | jq -r '.hookSpecificOutput.additionalContext')"

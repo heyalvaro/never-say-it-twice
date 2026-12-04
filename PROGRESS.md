@@ -17,3 +17,4 @@
 - M3: `scope` = globs separados por coma (`**` cruza carpetas, `*` no) o `tool:NAME`; vacío = todo. En Bash se comparan las palabras del comando contra los globs. `pre-tool-refresh.sh` pasó a llamarse `pre-tool-use.sh`.
 - M4: el fallo pendiente vive en `.claude/nsit/.pending/last` (solo el último). La corrección es el siguiente Bash exitoso con el mismo programa; cualquier otro éxito descarta el fallo. Misma orden que luego funciona = flaky, no se guarda.
 - `tests/smoke_hooks.sh` alimenta los hooks con JSON con la forma de Claude Code. Sigue sin haber prueba en una sesión real de Claude.
+- Portabilidad macOS (issue #6): `nsit_set_status` usa awk + mv, el filtro de secretos ya no usa la bandera `I` de sed, `tests/m1_recall.sh` usa `nsit_set_status`. `tests/portability.sh` falla si reaparece `sed -i`, `0,/re/`, `date -d`, `mapfile` y similares. Pendiente: confirmar el workflow `Tests` en macOS.

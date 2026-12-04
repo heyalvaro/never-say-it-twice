@@ -25,15 +25,18 @@ nsit_redact() {
     -e 's/AKIA[0-9A-Z]{16}/[removed]/g' \
     -e 's/AIza[0-9A-Za-z_-]{30,}/[removed]/g' \
     -e 's/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/[removed]/g' \
-    -e 's/([Bb]earer )[A-Za-z0-9._~+\/=-]{16,}/\1[removed]/g' \
-    -e 's/((api[_-]?key|secret|token|password|passwd|pwd)[A-Za-z0-9_]*[ ]*[=:][ ]*)[^ ,;]+/\1[removed]/Ig'
+    -e 's/([Bb]earer )[A-Za-z0-9._~+/=-]{16,}/\1[removed]/g' \
+    -e 's/(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Aa][Ss][Ss][Ww]([Oo][Rr])?[Dd]|[Pp][Ww][Dd])[A-Za-z0-9_]*[ ]*[=:][ ]*)[^ ,;]+/\1[removed]/g'
 }
 
 # Read one frontmatter field of a rule file: nsit_field <key> <file>
 nsit_field() { awk -v k="$1" 'NR>1&&/^---$/{exit} NR>1{i=index($0,": "); if(substr($0,1,i-1)==k){v=substr($0,i+2); gsub(/^"|"$/,"",v); gsub(/\\"/,"\"",v); print v; exit}}' "$2"; }
 
 # Set the status of a rule file: nsit_set_status <file> <status>
-nsit_set_status() { sed -i "0,/^status: .*/s//status: $2/" "$1"; }
+nsit_set_status() {
+  local tmp="$1.tmp.$$"
+  awk -v st="$2" '!d && /^status: /{print "status: " st; d=1; next} {print}' "$1" > "$tmp" && mv "$tmp" "$1"
+}
 
 # Strict `until` grammar (exit 0 = the end condition is met, so the rule is over):
 #   date:YYYY-MM-DD        today (UTC) is after that date
