@@ -4,7 +4,7 @@ A hackathon entry: a Claude Code plugin, built in `solution/`. `./try-plugin <fo
 
 ## Cómo trabajamos
 
-- **Alvaro** es el dueño: decide el alcance, aprueba cada hito y fusiona `dev` en `main`.
+- **Alvaro** es el dueño: decide el alcance, revisa los hitos al final y fusiona `dev` en `main`.
 - **Claude Lead** (Claude Code en GitHub Actions) revisa `dev` contra `PLAN.md` y abre issues `lead-review` con las siguientes prioridades.
 - **Claude implementador** (Claude Code en GitHub Actions o en la terminal de Alvaro) atiende el último `lead-review`, trabaja en `dev` y responde en el issue.
 - Nunca push a `main` ni reescritura de historial (nada de rebase, squash o force-push).
