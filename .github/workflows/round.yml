@@ -91,8 +91,6 @@ jobs:
               echo; echo "### Comentarios en #$n"
               gh api "repos/$R/issues/$n/comments?per_page=100" --jq '.[] | "\n**\(.user.login)** (\(.created_at)):\n\(.body)"'
             done
-            echo; echo "## Hitos ya revisados por Alvaro (milestone-ready cerrados)"
-            gh api "repos/$R/issues?labels=milestone-ready&state=closed&per_page=50" --jq '.[] | "- #\(.number) \(.title)"'
             echo; echo "## Últimos commits en dev"
             git log --oneline -20
           } > .round/context.md
@@ -120,14 +118,16 @@ jobs:
             Escribe tu decisión en .round/decision.json con este formato exacto:
             {
               "close": [números de issues lead-review o milestone-ready ya resueltos o reemplazados],
-              "milestone": null o {"title": "Hito Mx listo para revisión", "body": "qué revisar y cómo probarlo"},
+              "final": null o {"title": "Versión completa lista para que Alvaro la pruebe", "body": "qué probar y cómo, paso a paso"},
               "review": null o {"title": "Ronda N: ...", "body": "markdown"}
             }
             Reglas:
             - Si el último lead-review abierto todavía no tiene respuesta del implementador (comentario de
               github-actions[bot] o claude[bot] después de su creación), deja "review": null y no lo cierres.
-            - Si un hito quedó completo con su prueba pasando y aún no tiene issue milestone-ready (abierto o cerrado),
-              llena "milestone". El trabajo sigue: no esperes a Alvaro.
+            - No abras issues por hito: Alvaro solo prueba la versión completa.
+            - Llena "final" (y deja "review": null) SOLO cuando todo esté listo: las 6 tareas y M7 hechos, todas las
+              pruebas en verde, ./check sin FAIL y README propio. En "body" pon una guía corta para que Alvaro pruebe
+              en su Mac con ./try-plugin. Esto detiene las rondas hasta que Alvaro responda.
             - Si no, cierra los lead-review resueltos y llena "review" con: 1) Estado frente al plan. 2) Qué falta del
               hito actual. 3) Qué dejó de ser cierto. 4) Los 3 riesgos principales. 5) Las prioridades siguientes,
               concretas, verificables y en orden. Prioriza terminar las 6 tareas calificadas y después M7.
@@ -148,9 +148,9 @@ jobs:
           d=.round/decision.json
           if [ ! -s "$d" ] || ! jq -e . "$d" >/dev/null; then echo "::warning::Claude Lead no dejó una decisión válida"; else
             for n in $(jq -r '.close[]? // empty' "$d"); do gh issue close "$n" --repo "$R" && echo "Cerrado #$n"; done
-            if [ "$(jq -r '.milestone != null' "$d")" = true ]; then
-              jq -r '.milestone.body' "$d" > /tmp/m.md
-              gh issue create --repo "$R" --title "$(jq -r '.milestone.title' "$d")" --body-file /tmp/m.md --label milestone-ready
+            if [ "$(jq -r '.final != null' "$d")" = true ]; then
+              jq -r '.final.body' "$d" > /tmp/f.md
+              gh issue create --repo "$R" --title "$(jq -r '.final.title' "$d")" --body-file /tmp/f.md --label needs-alvaro
             fi
             if [ "$(jq -r '.review != null' "$d")" = true ]; then
               jq -r '.review.body' "$d" > /tmp/r.md
@@ -266,7 +266,7 @@ jobs:
           N: ${{ steps.w.outputs.issue }}
         run: |
           # Lo que Claude haya dejado sin commitear también se guarda (nunca se pierde trabajo).
-          git add -A solution tests PROGRESS.md PLAN.md .worklog 2>/dev/null || true
+          git add -A -- . ":!.round" 2>/dev/null || true
           git diff --cached --quiet || git commit -m "Implementador: trabajo de la corrida sin commitear (#$N)"
           git pull --no-rebase -q origin dev
           git push origin dev
