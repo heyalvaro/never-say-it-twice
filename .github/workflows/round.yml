@@ -26,7 +26,8 @@ env:
 
 jobs:
   gate:
-    if: vars.AUTOPILOT != 'off' && (github.event_name != 'issues' || github.event.label.name == 'lead-review')
+    # Por issue solo cuando Alvaro mismo pone la etiqueta (las etiquetas que pone la app de Claude no disparan rondas extra).
+    if: vars.AUTOPILOT != 'off' && (github.event_name != 'issues' || (github.event.label.name == 'lead-review' && github.event.sender.login == github.repository_owner))
     runs-on: ubuntu-latest
     permissions:
       issues: read
