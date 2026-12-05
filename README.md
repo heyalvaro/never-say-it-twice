@@ -91,6 +91,8 @@ Commands: `nsit.sh list [--all]`, `nsit.sh end <id> '<reason>'` (asks your permi
   differently may both stay active, and the `CLAUDE.md` check rarely fires on free prose.
 - Blocking reads the command text. A script or alias that runs a forbidden command inside it is not caught, only
   common file-writing programs count as writes, and a Bash path with spaces is only matched for Edit and Write.
+- Only rules saved with `avoid` are blocked; the others are shown to Claude where they apply. Claude is told to
+  add `avoid` for prohibitions, so a rule it records without one stays a reminder.
 - Rules block actions (editing a folder, running a command), not code content: "don't import X" is shown to
   Claude, not enforced.
 - Secret redaction is pattern based; a secret in an unusual shape can slip through.

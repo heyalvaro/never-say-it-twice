@@ -71,6 +71,18 @@ long="$(printf 'x%.0s' $(seq 1 2000))"; save --text "Long $long" >/dev/null
 out="$(pre Bash "" "npm install")"
 case "$out" in *"Do not work around"*"--project"*) ;; *) die "deny text: $out" ;; esac
 
+# Third review (Grok): re-saving without --scope keeps the scope; a negated rule retires its positive version;
+# a script run after cd is blocked; natural "remember that" phrasing is noticed.
+mkdir -p api; : > api/a.ts
+save --text "API handlers stay thin" --scope api >/dev/null; save --text "API handlers stay thin" >/dev/null
+grep -q '^scope: "api/\*\*"' "$(grep -l '^text: "API handlers stay thin"' "$D"/*.md)" || die "re-save without scope widened the rule"
+save --text "Always round money to cents" >/dev/null; save --text "Never round money" >/dev/null
+[ "$(status_of "Always round money to cents")" = superseded ] || die "always/never round money both active"
+denied "$(pre Bash "" "cd scripts && bash reset-db.sh")" || die "cd then script not blocked"
+denied "$(CWD="$T/scripts" pre Bash "" "./reset-db.sh")" || die "script run from its folder not blocked"
+for p in "Remember that the staging DB is shared with QA" "Recuerda que los montos van en centavos" "We never deploy on Fridays" "In this repo we don't use default exports"; do
+  case "$(prompt "$p")" in *save-rule.sh*) ;; *) die "missed: $p" ;; esac; bash "$S/nsit.sh" dismiss >/dev/null; done
+
 # 150 rules stay fast.
 # (written directly: saving 150 rules one by one is slow and is not what this measures)
 for i in $(seq 1 150); do

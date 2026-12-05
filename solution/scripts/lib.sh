@@ -464,6 +464,10 @@ nsit_bash_runs_path() {  # <command> <cwd relative to the project> <path>
     set -f; set -- $seg; set +f
     while [ $# -gt 0 ]; do case "$1" in sudo|env|then|do|else|time|exec|nohup|[A-Za-z_]*=*) shift ;; *) break ;; esac; done
     w1="${1:-}"; w2="${2:-}"
+    if [ "$w1" = cd ]; then   # follow cd, so `cd scripts && bash reset-db.sh` is about scripts/reset-db.sh
+      case "$w2" in /*) rel="$(nsit_rel_path "$w2")" ;; ''|.) ;; ..) rel="${rel%/*}"; [ "$rel" != "$2" ] || rel="" ;; *) rel="${rel:+$rel/}${w2%/}" ;; esac
+      continue
+    fi
     case "$w1" in bash|sh|zsh|source|.|python|python3|node|ruby|perl|deno|bun) w1="$w2" ;; esac
     [ -n "$w1" ] || continue
     case "$w1" in /*) p="$(nsit_rel_path "$w1")" ;; *) p="${w1#./}"; [ -z "$rel" ] || p="$rel/$p" ;; esac
@@ -573,8 +577,14 @@ nsit_relation() {
       uni = na + nb - inter; j = (uni == 0) ? 0 : inter / uni
       negA = nA[0] + 0; negB = nB[0] + 0
       sharedcode = 0; for (k in CA) if (k in CB) sharedcode = 1
+      # content words of each side (not stop words), and whether one side is all inside the other
+      ca = 0; cb = 0; ina = 1; inb = 1
+      for (k in A) if (!stop(k)) { ca++; if (!(k in B)) ina = 0 }
+      for (k in B) if (!stop(k)) { cb++; if (!(k in A)) inb = 0 }
       if (negA != negB) {
         if (sharedcode || (onlyA + onlyB <= 1 && shared >= 1)) { print "contradicts"; exit }
+        # "Never round money" vs "Always round money to cents": the negated one says no to all of the other
+        if (shared >= 2 && ((negA && ca >= 2 && ina) || (negB && cb >= 2 && inb))) { print "contradicts"; exit }
         print (j >= 0.4 ? "related" : "none"); exit
       }
       if (onlyA + onlyB <= 1 && shared >= 1) { print "similar"; exit }

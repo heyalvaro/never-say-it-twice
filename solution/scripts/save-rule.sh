@@ -111,9 +111,7 @@ while IFS= read -r f; do
   old="$(nsit_field scope "$f")"
   if [ "$old" != "$scope" ] && [ -n "$old" ] && [ -n "$scope" ]; then
     nsit_set_field "$f" scope "\"$old,$scope\""; nsit_note "$f" "Scope widened to $old,$scope"
-  elif [ -z "$scope" ] && [ -n "$old" ]; then
-    nsit_set_field "$f" scope '""'; nsit_note "$f" "Scope widened to the whole project"
-  fi
+  fi   # saved again without --scope: the rule keeps the place it already had
   [ -z "$why" ] || [ "$why" = "$(nsit_field why "$f")" ] || nsit_set_field "$f" why "$(q "$why")"
   # A block is never weakened from here (Claude runs this without asking): changing what a rule blocks or
   # when it ends is the user's call, through nsit.sh end and a new rule.
