@@ -23,9 +23,14 @@ renamed_to() {  # best guess of where a path went, from git history
 changed=0
 while IFS= read -r f; do
   [ -n "$f" ] || continue
+  status="$(nsit_field status "$f")"
+  case "$status" in active|stale) ;; *) continue ;; esac
   t="$(nsit_field text "$f")"
   u="$(nsit_field until "$f")"
-  if [ -n "$u" ] && nsit_until_met "$u" "$(nsit_field until_base "$f")"; then
+  case "$u" in branch-merged:*)   # remember the branch tip, so a deleted branch still resolves
+    tip="$(nsit_branch_tip "${u#branch-merged:}" "$(nsit_field until_tip "$f")")" && [ "$tip" != "$(nsit_field until_tip "$f")" ] && nsit_set_field "$f" until_tip "$tip" ;;
+  esac
+  if [ -n "$u" ] && nsit_until_met "$u" "$(nsit_field until_base "$f")" "$(nsit_field until_tip "$f")"; then
     nsit_set_status "$f" expired "End condition met: $u."
     echo "Rule ended on its own ($u): $t" >> "$st/notices"; changed=1; continue
   fi
@@ -52,12 +57,16 @@ while IFS= read -r f; do
     done
     if [ "$any" = 1 ] && [ "$matched" = 0 ]; then nt="$(renamed_to "${sc%%/\**}")"; why_stale="nothing matches its scope \`$sc\` any more${nt:+ (the folder seems to have moved to \`$nt\`)}"; fi
   fi
-  if [ -n "$why_stale" ]; then
+  if [ -n "$why_stale" ] && [ "$status" = active ]; then
     nsit_set_status "$f" stale "Stale: $why_stale. Update or end it."
     echo "Rule is stale, $why_stale: $t (id $(nsit_field id "$f")). Ask the user whether to update or end it." >> "$st/notices"; changed=1
+  elif [ -z "$why_stale" ] && [ "$status" = stale ]; then
+    # What it cites is back (a branch switch, a restored folder): the rule applies again.
+    nsit_set_status "$f" active "What it cites exists again; active again."
+    echo "Rule applies again (what it cites is back): $t" >> "$st/notices"; changed=1
   fi
 done <<LIST
-$(nsit_active_rules)
+$(nsit_rule_files)
 LIST
 [ "$changed" = 0 ] || nsit_reindex
 exit 0

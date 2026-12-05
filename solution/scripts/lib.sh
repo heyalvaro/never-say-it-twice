@@ -20,7 +20,7 @@ nsit_project_dir() {
 nsit_rules_dir() { printf '%s/.claude/nsit' "$(nsit_project_dir)"; }
 nsit_state_dir() { printf '%s/.claude/nsit/.state' "$(nsit_project_dir)"; }
 nsit_root() { (cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd); }
-nsit_today() { date -u +%Y-%m-%d; }
+nsit_today() { date +%Y-%m-%d; }   # the user's local day: date: rules end at their midnight
 
 # ---------- JSON in and out (jq when available, a small awk reader otherwise) ----------
 
@@ -66,7 +66,11 @@ nsit_json_str() {
   s="$(printf '%s' "$s" | tr -d '\000-\010\013\014\016-\037')"
   printf '"%s"' "$s"
 }
-nsit_emit_context() {  # <event> <text>
+nsit_emit_context() {  # <event> <text>   (Claude Code keeps 10,000 characters of context; stay under it)
+  local t="$2"
+  [ "${#t}" -le 9000 ] || t="${t:0:8800}
+(more rules than fit here: see .claude/nsit/INDEX.md)"
+  set -- "$1" "$t"
   printf '{"hookSpecificOutput":{"hookEventName":%s,"additionalContext":%s}}\n' "$(nsit_json_str "$1")" "$(nsit_json_str "$2")"
 }
 nsit_emit_decision() {  # <allow|deny> <reason> [context]
@@ -85,7 +89,7 @@ nsit_emit_decision() {  # <allow|deny> <reason> [context]
 nsit_env_secrets() {
   local proj f line key val
   proj="$(nsit_project_dir)"
-  find "$proj" -maxdepth 3 \( -name node_modules -o -name .git \) -prune -o -type f -name '.env*' -print 2>/dev/null |
+  find "$proj" -maxdepth 3 \( -name node_modules -o -name .git \) -prune -o -type f -name '.env*' ! -name '*.example' ! -name '*.sample' ! -name '*.template' ! -name '*.dist' -print 2>/dev/null |
   while IFS= read -r f; do
     while IFS= read -r line || [ -n "$line" ]; do
       line="${line%$'\r'}"; line="${line#export }"
@@ -93,6 +97,8 @@ nsit_env_secrets() {
       key="${line%%=*}"; val="${line#*=}"
       case "$val" in \"*) val="${val#\"}"; val="${val%%\"*}" ;; \'*) val="${val#\'}"; val="${val%%\'*}" ;; *) val="${val%% \#*}"; val="${val%%[[:space:]]}" ;; esac
       [ "${#val}" -ge 6 ] || continue
+      # A plain word ("database", "github", "production") is a setting, unless the key says password or token.
+      if printf '%s' "$val" | grep -Eq '^[a-z]+$' && ! printf '%s' "$key" | grep -Eqi 'pass|pwd|secret|token'; then continue; fi
       if printf '%s' "$key" | grep -Eqi 'key|token|secret|pass|pwd|auth|cred|private|dsn|cookie|session|signature|salt'; then printf '%s\n' "$val"; continue; fi
       if printf '%s' "$val" | grep -Eq '://[^/ ]*:[^/ ]*@'; then printf '%s\n' "$val"; continue; fi
       # Looks random: 12+ chars mixing letters and digits (plain words such as "production" stay).
@@ -126,7 +132,11 @@ EOF
     -e 's/([Bb]earer )[A-Za-z0-9._~+/=-]{12,}/\1[removed]/g' \
     -e 's/(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Pp][Aa][Ss][Ss][Ww]([Oo][Rr])?[Dd]|[Pp][Ww][Dd]|[Cc][Oo][Nn][Tt][Rr][Aa][Ss][Ee][^ ]{1,2}[Aa]|[Cc][Ll][Aa][Vv][Ee])[A-Za-z0-9_]*[ ]*([=:]|[ ]+[Ii][Ss]:?|[ ]+[Ee][Ss]:?)[ ]*)[^ ,;]+/\1[removed]/g' \
     -e 's/((mysql|psql|mysqldump|mongo|mongosh|redis-cli)( [^ ]+)* -p)[^ ]+/\1[removed]/g' \
-    -e 's/(--password[= ])[^ ]+/\1[removed]/g' |
+    -e 's/(--password[= ])[^ ]+/\1[removed]/g' \
+    -e 's/(--(token|api-?key|secret|auth-token|access-token|client-secret|private-key)[= ]+)[^ ]+/\1[removed]/g' \
+    -e 's/((docker|podman|sshpass|helm|oras|skopeo) ([^ ]+ ){0,4}-p ?)[^ -][^ ]*/\1[removed]/g' \
+    -e 's/( -u ["'"'"']?[^ :"'"'"']+:)[^ "'"'"'@]+/\1[removed]/g' \
+    -e 's/(sbp|sbs|shpat|shpss|dop_v1|vercel|pat|re)_[A-Za-z0-9_]{16,}/[removed]/g' |
   awk '{
     # Long random-looking tokens (24+ chars with upper, lower and digits, no slash): treat as secrets.
     n = split($0, w, " "); out = ""
@@ -134,6 +144,9 @@ EOF
       t = w[i]
       if (length(t) >= 24 && t ~ /[A-Z]/ && t ~ /[a-z]/ && t ~ /[0-9]/ && t !~ /\//) t = "[removed]"
       else if (length(t) == 40 && t ~ /^[A-Za-z0-9\/+]+$/ && t ~ /[A-Z]/ && t ~ /[a-z]/ && t ~ /[0-9]/) t = "[removed]"   # AWS secret keys
+      # Hex keys of 32+ chars (a 40-char git sha stays). No regex intervals, for old awks.
+      hx = t; gsub(/[^a-f0-9]/, " ", hx); m = split(hx, hp, " ")
+      for (k = 1; k <= m; k++) if (length(hp[k]) >= 32 && length(hp[k]) != 40) { t = "[removed]"; break }
       out = (i == 1 ? t : out " " t)
     }
     print out
@@ -178,7 +191,7 @@ nsit_active_rules() {
 }
 
 # ---------- until: end conditions ----------
-#   date:YYYY-MM-DD          ends the day after that date (UTC)
+#   date:YYYY-MM-DD          ends the day after that date (local time)
 #   branch-merged:NAME       ends when commits made on NAME after the rule was saved are merged into HEAD
 #   file-exists:PATH         ends when PATH exists in the project
 #   file-missing:PATH        ends when PATH no longer exists
@@ -186,14 +199,16 @@ nsit_active_rules() {
 # save-rule.sh refuses anything else, so an end condition is never silently ignored.
 
 nsit_until_normalize() {  # prints the normalized condition, or fails
-  local c; c="$(printf '%s' "$1" | sed -E 's/^ +| +$//g')"
+  local c m d; c="$(printf '%s' "$1" | sed -E 's/^ +| +$//g')"
   [ -n "$c" ] || return 0
   case "$c" in
     [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) c="date:$c" ;;
     merged:*|branch:*) c="branch-merged:${c#*:}" ;;
   esac
   case "$c" in
-    date:[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+    date:[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9])
+      m="${c:10:2}"; d="${c:13:2}"
+      { [ "$m" -ge 1 ] 2>/dev/null && [ "$m" -le 12 ] && [ "$d" -ge 1 ] && [ "$d" -le 31 ]; } || return 1 ;;
     branch-merged:?*|file-exists:?*|file-missing:?*) ;;
     text-present:?*::?*) ;;
     *) return 1 ;;
@@ -201,19 +216,32 @@ nsit_until_normalize() {  # prints the normalized condition, or fails
   printf '%s' "$c"
 }
 
-nsit_until_met() {  # <condition> [base-sha]
-  local cond="$1" base="${2:-}" kind arg p t proj tip
+# The tip of a branch: local, else origin's copy, else the tip remembered at the last check.
+nsit_branch_tip() {  # <name> [remembered-sha]
+  local proj; proj="$(nsit_project_dir)"
+  git -C "$proj" rev-parse --verify -q "refs/heads/$1^{commit}" 2>/dev/null ||
+    git -C "$proj" rev-parse --verify -q "refs/remotes/origin/$1^{commit}" 2>/dev/null ||
+    { [ -n "${2:-}" ] && git -C "$proj" rev-parse --verify -q "$2^{commit}" 2>/dev/null; }
+}
+
+nsit_until_met() {  # <condition> [base-sha] [remembered-tip]
+  local cond="$1" base="${2:-}" kept="${3:-}" kind arg p t proj tip
   kind="${cond%%:*}"; arg="${cond#*:}"
   [ "$kind" != "$cond" ] || return 1
   proj="$(nsit_project_dir)"
   case "$kind" in
     date) [[ "$(nsit_today)" > "$arg" ]] ;;
     branch-merged)
-      tip="$(git -C "$proj" rev-parse --verify -q "refs/heads/$arg^{commit}" 2>/dev/null)" || return 1
+      # Working on the branch itself is not "merged".
+      [ "$(git -C "$proj" rev-parse --abbrev-ref HEAD 2>/dev/null)" != "$arg" ] || return 1
+      tip="$(nsit_branch_tip "$arg" "$kept")" || return 1
       [ -n "$tip" ] || return 1
-      git -C "$proj" merge-base --is-ancestor "$tip" HEAD 2>/dev/null || return 1
-      # Only work done after the rule counts: a fresh branch with no commits of its own is not "merged".
-      if [ -n "$base" ]; then ! git -C "$proj" merge-base --is-ancestor "$tip" "$base" 2>/dev/null; else return 0; fi ;;
+      # Only work done after the rule counts: a branch with no commits of its own is not "merged".
+      if [ -n "$base" ] && git -C "$proj" merge-base --is-ancestor "$tip" "$base" 2>/dev/null; then return 1; fi
+      git -C "$proj" merge-base --is-ancestor "$tip" HEAD 2>/dev/null && return 0
+      # Squash or rebase merge: merging the branch again would change nothing.
+      t="$(git -C "$proj" merge-tree --write-tree HEAD "$tip" 2>/dev/null | head -n 1)"
+      [ -n "$t" ] && [ "$t" = "$(git -C "$proj" rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null)" ] ;;
     file-exists) [ -e "$proj/$arg" ] ;;
     file-missing) [ ! -e "$proj/$arg" ] ;;
     text-present)
@@ -267,8 +295,24 @@ nsit_scope_normalize() {
   printf '%s' "$out"
 }
 
-# Words of a Bash command, without quoted text.
-nsit_cmd_words() { printf '%s' "$1" | sed -E "s/\"[^\"]*\"//g; s/'[^']*'//g"; }
+# Words of a Bash command, with quote characters removed (a quoted path is still a path) and redirections
+# split off ("2>/dev/null" -> "/dev/null").
+nsit_cmd_words() { printf '%s' "$(nsit_strip_heredocs "$1")" | tr -d "\"'" | sed -E 's/[0-9]*>>?|<</ /g; s/[;&|()]/ /g'; }
+
+# A command without the bodies of its heredocs (text written to a file is not a command).
+nsit_strip_heredocs() {
+  printf '%s\n' "$1" | awk '
+    term != "" { if ($0 == term || $0 ~ ("^[\t ]*" term "$")) term = ""; next }
+    { print; if (match($0, /<<-?[ ]*["\047]?[A-Za-z_][A-Za-z0-9_]*/)) { t = substr($0, RSTART, RLENGTH); gsub(/^<<-?[ ]*["\047]?/, "", t); term = t } }'
+}
+
+# Strip the worktree part of a path, so .claude/worktrees/<name>/src/x is treated as src/x.
+nsit_rel_path() {
+  local w="$1" proj; proj="$(nsit_project_dir)"
+  w="${w#"$proj"/}"; w="${w#./}"
+  case "$w" in .claude/worktrees/*/*) w="${w#.claude/worktrees/*/}" ;; esac
+  printf '%s' "$w"
+}
 
 # Does a scope apply to a tool call? nsit_scope_match <scope> <tool> <path> <command>
 nsit_scope_match() {
@@ -276,10 +320,10 @@ nsit_scope_match() {
   [ -n "${scope//[[:space:],]/}" ] || return 0
   proj="$(nsit_project_dir)"
   words="$path"
+  set -f
   local IFS=$' \t\n'
   for w in $(nsit_cmd_words "$cmd"); do words="$words"$'\n'"$w"; done
   IFS=','
-  set -f
   for g in $scope; do
     case "$g" in
       tool:*) [ "$(printf '%s' "${g#tool:}" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$tool" | tr '[:upper:]' '[:lower:]')" ] && { rc=0; break; }; continue ;;
@@ -287,7 +331,7 @@ nsit_scope_match() {
     re="$(nsit_glob_to_regex "$g")"
     while IFS= read -r w; do
       [ -n "$w" ] || continue
-      w="${w#"$proj"/}"; w="${w#./}"
+      w="$(nsit_rel_path "$w")"
       if [[ "$w" =~ $re ]]; then rc=0; break 2; fi
     done <<EOF
 $words
@@ -320,7 +364,7 @@ nsit_cmd_norm() {
   s="$(printf '%s' "$s" | tr '\t' ' ' | sed -E 's/  +/ /g; s/^ +| +$//g')"
   while :; do
     case "$s" in
-      sudo\ *|command\ *|exec\ *|time\ *|nohup\ *|env\ *) s="${s#* }" ;;
+      sudo\ *|command\ *|exec\ *|time\ *|nohup\ *|env\ *|then\ *|do\ *|else\ *|if\ *|while\ *|until\ *|!\ *|xargs\ *) s="${s#* }" ;;
       [A-Za-z_]*=*\ *) first="${s%% *}"; case "$first" in *=*) s="${s#* }" ;; *) break ;; esac ;;
       *) break ;;
     esac
@@ -335,7 +379,8 @@ nsit_cmd_norm() {
 # Split a command into normalized segments, one per line. Quoted text is removed first so a commit
 # message never counts as a command; the body of `bash -c '...'` / `sh -c "..."` is inspected too.
 nsit_cmd_segments() {
-  local cmd="$1" inner nl=$'\n' sep seg
+  local cmd inner nl=$'\n' sep seg
+  cmd="$(nsit_strip_heredocs "$1")"
   inner="$(printf '%s' "$cmd" | sed -nE "s/.*(bash|sh|zsh) +-l?c +'([^']*)'.*/\\2/p; s/.*(bash|sh|zsh) +-l?c +\"([^\"]*)\".*/\\2/p")"
   cmd="$(printf '%s' "$cmd" | sed -E "s/'[^']*'/''/g; s/\"[^\"]*\"/\"\"/g")"
   [ -z "$inner" ] || cmd="$cmd$nl$inner"
@@ -364,7 +409,39 @@ nsit_was_project_path() {
   fi
 }
 
-nsit_avoid_is_path() { case "$1" in *" "*) return 1 ;; */*|*\**) return 0 ;; *) return 1 ;; esac; }
+nsit_avoid_is_path() {
+  case "$1" in ''|*" "*) return 1 ;; */*|*\**) return 0 ;; .*|*.[A-Za-z0-9]*) return 0 ;; esac
+  [ -e "$(nsit_project_dir)/$1" ]
+}
+
+# Paths a Bash command writes to: arguments of file-changing programs and redirect targets.
+# Reading (cat, grep, ls, git diff, eslint...) is not writing.
+nsit_bash_write_targets() {
+  local cmd seg w prog sub dir="" nl=$'\n' sep args
+  cmd="$(nsit_strip_heredocs "$1" | sed -E "s/[\"']//g")"
+  # redirect targets anywhere
+  printf '%s' "$cmd" | grep -oE '[0-9&]?>>?[ ]*[^ ;&|<>]+' | sed -E 's/^[0-9&]?>>?[ ]*//' | grep -vE '^(/dev/|&)' || true
+  for sep in ';' '&' '|' '(' ')' '`'; do cmd="${cmd//"$sep"/$nl}"; done
+  while IFS= read -r seg; do
+    seg="$(nsit_cmd_norm "$seg" | sed -E 's/[0-9&]?>>?[ ]*[^ ]+//g')"
+    [ -n "$seg" ] || continue
+    prog="${seg%% *}"; args="${seg#"$prog"}"
+    case "$prog" in
+      cd) dir="$(printf '%s' "$args" | awk '{print $1}')"; dir="${dir%/}"; continue ;;
+      rm|rmdir|unlink|mv|cp|tee|touch|truncate|ln|mkdir|chmod|chown|install|rsync|dd|patch|shred) ;;
+      sed|perl) case " $args " in *" -i"*|*" -pi"*|*" --in-place"*) ;; *) continue ;; esac ;;
+      git) sub="$(printf '%s' "$args" | awk '{print $1}')"
+           case "$sub" in rm|mv|checkout|restore|clean|apply|am) args="${args#*"$sub"}" ;; *) continue ;; esac ;;
+      *) continue ;;
+    esac
+    for w in $args; do
+      case "$w" in -*|of=*) case "$w" in of=*) w="${w#of=}" ;; *) continue ;; esac ;; esac
+      case "$w" in /*) printf '%s\n' "$w" ;; *) printf '%s\n' "${dir:+$dir/}$w" ;; esac
+    done
+  done <<EOF
+$cmd
+EOF
+}
 
 # Does an action repeat what a rule says to avoid? nsit_avoid_match <avoid> <tool> <path> <command>
 # A command avoid ("npm install") matches a segment that starts with it, after normalization.
@@ -373,16 +450,28 @@ nsit_avoid_match() {
   local avoid="$1" tool="$2" path="$3" cmd="$4" seg a
   [ -n "$avoid" ] || return 1
   if nsit_avoid_is_path "$avoid"; then
-    [ "$tool" = Read ] && return 1
-    nsit_scope_match "$(nsit_scope_normalize "$avoid")" "$tool" "$path" "$cmd"
+    case "$tool" in
+      Edit|Write|MultiEdit|NotebookEdit) nsit_scope_match "$(nsit_scope_normalize "$avoid")" "$tool" "$path" "" ;;
+      Bash) local t
+            t="$(nsit_bash_write_targets "$cmd" | tr '\n' ' ')"
+            [ -n "${t// /}" ] && nsit_scope_match "$(nsit_scope_normalize "$avoid")" Bash "" "$t" ;;
+      *) return 1 ;;
+    esac
     return
   fi
   [ "$tool" = "Bash" ] || return 1
   a="$(nsit_cmd_norm "$avoid")"
+  # Same program, and every other word of the avoided command present (flags in any order;
+  # -f and --force are the same flag).
+  local ap="${a%% *}" arest w ok
+  arest="$(printf '%s' "${a#"$ap"}" | sed -E 's/(^| )-f( |$)/\1--force\2/g')"
   while IFS= read -r seg; do
     [ -n "$seg" ] || continue
-    [ "$seg" = "$a" ] && return 0
-    case "$seg" in "$a "*) return 0 ;; esac
+    [ "${seg%% *}" = "$ap" ] || continue
+    seg=" $(printf '%s' "$seg" | sed -E 's/(^| )-f( |$)/\1--force\2/g') "
+    ok=1
+    for w in $arest; do case "$seg" in *" $w "*|*" $w="*) ;; *) ok=0; break ;; esac; done
+    [ "$ok" = 1 ] && return 0
   done <<EOF
 $(nsit_cmd_segments "$cmd")
 EOF
@@ -390,36 +479,45 @@ EOF
 }
 
 # ---------- similarity between rules ----------
-# Prints similar | contradicts | none.
-#   similar:      same polarity, word overlap >= 0.6
-#   contradicts:  opposite polarity with overlap >= 0.4, or an affirmative choice that swaps one or two
-#                 words while sharing a content word ("Use npm for installs" vs "Use pnpm for installs").
-#                 Two prohibitions about different things ("no mocks in tests", "no any types in tests")
-#                 are different rules, never merged.
+# Prints similar | contradicts | related | none.
+#   similar:      the same instruction again (same polarity, nearly the same words)
+#   contradicts:  the same statement negated ("Use mocks in tests" / "Do not use mocks in tests"), the same
+#                 code token allowed by one and forbidden by the other, or one known alternative swapped for
+#                 another (npm/pnpm, tabs/spaces, 2/4, jest/vitest...)
+#   related:      about the same thing but not clearly opposite: kept side by side, flagged for Claude to ask
 nsit_relation() {
   NSIT_A="$1" NSIT_B="$2" awk '
     function norm(s) { s = tolower(s); gsub(/[\047]/, "", s); gsub(/`/, " ", s); gsub(/[^a-z0-9]+/, " ", s); return s }
+    function codes(s, set,   t) { s = tolower(s); while (match(s, /[a-z0-9_@-]+[\/.][a-z0-9_\/.@-]*[a-z0-9]/)) { t = substr(s, RSTART, RLENGTH); set[t] = 1; s = substr(s, RSTART + RLENGTH) } }
     function words(s, set, neg,   n, i, a, w) {
       n = split(norm(s), a, " ")
       for (i = 1; i <= n; i++) {
         w = a[i]
-        if (w ~ /^(not|never|no|dont|cant|wont|avoid|without|stop|nunca|evita|evitar)$/) { neg[0] = 1; continue }
+        if (w ~ /^(not|never|no|dont|cant|wont|avoid|without|stop|nunca|evita|evitar|prohibido)$/) { neg[0] = 1; continue }
         set[w] = 1
       }
     }
-    function stop(w) { return w ~ /^(the|a|an|to|for|of|in|on|at|with|and|or|is|be|use|run|always|please|we|our|this|that|it|el|la|los|las|de|en|para|con|y|o|usa|usar|siempre|un|una)$/ }
+    function stop(w) { return w ~ /^(the|a|an|to|for|of|in|on|at|with|and|or|is|be|use|uses|run|always|please|we|our|this|that|it|do|el|la|los|las|de|en|para|con|y|o|usa|usar|uses|siempre|un|una)$/ }
+    function alt(w) { return w ~ /^([0-9]+|npm|pnpm|yarn|bun|deno|tabs|tab|spaces|space|jest|vitest|mocha|ava|zod|joi|yup|valibot|prettier|biome|eslint|single|double|camelcase|snakecase|kebabcase|english|spanish|ingles|espanol|rest|graphql|grpc|postgres|mysql|sqlite|mongo|pip|poetry|uv|conda|react|vue|svelte|axios|fetch|ky|true|false|on|off|main|master|develop|dev|cjs|esm|js|ts|javascript|typescript|tailwind|css|scss|sass)$/ }
     BEGIN {
       words(ENVIRON["NSIT_A"], A, nA); words(ENVIRON["NSIT_B"], B, nB)
+      codes(ENVIRON["NSIT_A"], CA); codes(ENVIRON["NSIT_B"], CB)
       inter = 0; na = 0; nb = 0; onlyA = 0; onlyB = 0; shared = 0
-      for (k in A) { na++; if (k in B) { inter++; if (!stop(k)) shared++ } else onlyA++ }
-      for (k in B) { nb++; if (!(k in A)) onlyB++ }
+      allalt = 1
+      for (k in A) { na++; if (k in B) { inter++; if (!stop(k)) shared++ } else { onlyA++; if (!alt(k)) allalt = 0 } }
+      for (k in B) { nb++; if (!(k in A)) { onlyB++; if (!alt(k)) allalt = 0 } }
       uni = na + nb - inter; j = (uni == 0) ? 0 : inter / uni
       negA = nA[0] + 0; negB = nB[0] + 0
-      if (negA != negB) { print (j >= 0.4 ? "contradicts" : "none"); exit }
-      if (negA) { print ((j >= 0.6 && onlyA <= 1 && onlyB <= 1 && (onlyA + onlyB) <= 1) ? "similar" : "none"); exit }
-      if (j >= 0.75) { print "similar"; exit }
-      if (onlyA >= 1 && onlyA <= 2 && onlyB >= 1 && onlyB <= 2 && shared >= 1) { print "contradicts"; exit }
-      print (j >= 0.6 ? "similar" : "none")
+      sharedcode = 0; for (k in CA) if (k in CB) sharedcode = 1
+      if (negA != negB) {
+        if (sharedcode || (onlyA + onlyB <= 1 && shared >= 1)) { print "contradicts"; exit }
+        print (j >= 0.4 ? "related" : "none"); exit
+      }
+      if (onlyA + onlyB <= 1 && shared >= 1) { print "similar"; exit }
+      if (j >= 0.85) { print "similar"; exit }
+      if (!negA && onlyA >= 1 && onlyA <= 2 && onlyB >= 1 && onlyB <= 2 && shared >= 1 && allalt) { print "contradicts"; exit }
+      if (onlyA <= 2 && onlyB <= 2 && shared >= 2) { print "related"; exit }
+      print "none"
     }'
 }
 
@@ -434,6 +532,7 @@ nsit_reindex() {
     st="$(nsit_field status "$f")"; t="$(nsit_field text "$f")"; w="$(nsit_field why "$f")"
     who="$(nsit_field who "$f")"; when="$(nsit_field when "$f")"; src="$(nsit_field source "$f")"
     sc="$(nsit_field scope "$f")"; un="$(nsit_field until "$f")"; av="$(nsit_field avoid "$f")"
+    t="${t//|/\\|}"; w="${w//|/\\|}"; av="${av//|/\\|}"
     if [ "$st" = active ]; then
       n_a=$((n_a+1))
       out_a="$out_a| $t | ${w:-not given} | $who, $when, $src | ${sc:-whole project} | ${un:-no end condition} | ${av:+blocks \`$av\`} |"$'\n'

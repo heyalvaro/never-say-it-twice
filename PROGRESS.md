@@ -11,6 +11,7 @@ Rehecho para corregir los fallos reales que encontró la revisión: reglas falsa
 - [x] M5 Limpieza: duplicado actualiza, contradicción reemplaza, propuesta concreta para `CLAUDE.md`, `INDEX.md` (tests/m5_clean.sh)
 - [x] M6 Bloqueo: desde el primer intento, con motivo; resistente a `sudo`, `env`, rutas, alias, `bash -c`, cadenas (tests/m6_block.sh)
 - [x] Secretos (tests/secrets.sh), contrato de hooks con y sin `jq` (tests/hooks_contract.sh), flujo completo (tests/e2e_flow.sh)
+- [x] Segunda revisión independiente (Fable, 2026-12-04): 14 fallos reproducidos y corregidos (lecciones falsas, auto-allow abusable, `branch-merged` con squash o rama borrada, reemplazos de reglas no relacionadas, bloqueo de lecturas, secretos en flags, fechas en UTC, ruido del Stop). Cada caso quedó en tests/review_regressions.sh.
 - [ ] M7 Entrega: README v2 listo, `./check` sin FAIL (2026-12-04). Falta: workflow `Tests` en macOS, video, repo público, formulario.
 
 ## Historial v1

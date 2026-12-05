@@ -16,13 +16,32 @@ cmd=""; [ "$tool" = Bash ] && cmd="$(nsit_jget "$input" command)"
 sid="$(nsit_jget "$input" session_id | tr -c 'A-Za-z0-9_-' '_')"; [ -n "$sid" ] || sid=none
 root="${CLAUDE_PLUGIN_ROOT:-$(nsit_root)}"
 
-# The plugin's own bookkeeping never needs the user's approval.
+# The plugin's own bookkeeping (recording a rule, listing, dismissing) needs no approval, but only when the
+# whole command is exactly one call of those scripts. Ending a rule is left to the user's permission prompt,
+# so Claude cannot lift a block by itself.
 if [ "$tool" = Bash ]; then
   case "$cmd" in
-    *"$root/scripts/save-rule.sh"*|*"$root/scripts/nsit.sh"*)
-      case "$cmd" in *'&&'*|*';'*|*'|'*|*'`'*|*'$('*) ;; *) nsit_emit_decision allow "never-say-it-twice bookkeeping"; exit 0 ;; esac ;;
+    *$'\n'*|*'&'*|*';'*|*'|'*|*'`'*|*'$('*|*'<'*|*'>'*) ;;
+    "bash \"$root/scripts/save-rule.sh\" "*|"bash $root/scripts/save-rule.sh "*|\
+    "bash \"$root/scripts/nsit.sh\" "*|"bash $root/scripts/nsit.sh "*)
+      case "$cmd" in *" end "*|*" end") ;; *) nsit_emit_decision allow "never-say-it-twice bookkeeping"; exit 0 ;; esac ;;
   esac
 fi
+
+# The rule store is changed only through the plugin's scripts.
+pdir="$(nsit_project_dir)"
+case "$tool" in
+  Edit|Write|MultiEdit|NotebookEdit)
+    case "$path" in "$pdir/.claude/nsit/"*|.claude/nsit/*)
+      nsit_emit_decision deny "The rules in .claude/nsit/ are changed only with the plugin's scripts (save-rule.sh, nsit.sh end), so every change is recorded. Ask the user if a rule is wrong."; exit 0 ;; esac ;;
+  Bash)
+    case "$cmd" in *.claude/nsit*)
+      case "$cmd" in *"$root/scripts/"*) ;; *)
+        if printf '%s' "$cmd" | grep -qE '(^|[;&|( ])(rm|mv|cp|tee|truncate|touch|chmod|sed[[:space:]]+-i)( |$)|>'; then
+          nsit_emit_decision deny "The rules in .claude/nsit/ are changed only with the plugin's scripts, so every change is recorded. Ask the user if a rule is wrong."; exit 0
+        fi ;; esac ;;
+    esac ;;
+esac
 
 dir="$(nsit_rules_dir)"; st="$(nsit_state_dir)"
 [ -d "$dir" ] || exit 0
@@ -30,11 +49,13 @@ mkdir -p "$st"
 "$here/refresh.sh" --if-older-than 120 >/dev/null 2>&1
 
 seen="$st/seen.$sid"; touch "$seen"
+# Paths a Bash command writes, resolved against `cd` (so `cd src && rm legacy/a.js` is about src/legacy).
+targets=""; [ "$tool" = Bash ] && targets="$(nsit_bash_write_targets "$cmd" | tr '\n' ' ')"
 show=""; changed=0
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   sc="$(nsit_field scope "$f")"
-  nsit_scope_match "$sc" "$tool" "$path" "$cmd" || continue
+  nsit_scope_match "$sc" "$tool" "$path" "$cmd $targets" || continue
   av="$(nsit_field avoid "$f")"
   if [ -n "$av" ] && nsit_avoid_match "$av" "$tool" "$path" "$cmd"; then
     v="$(nsit_field violations "$f")"; case "$v" in ''|*[!0-9]*) v=0 ;; esac

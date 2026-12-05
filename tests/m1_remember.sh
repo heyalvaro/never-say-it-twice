@@ -27,7 +27,7 @@ out="$(save --project "$T" --text "Use ISO 8601 dates in API responses" --why "t
   --who "Ana" --quote "acordamos con Ana usar fechas ISO")"
 case "$out" in *"Saved rule"*) ;; *) die "not saved: $out" ;; esac
 f="$(ls "$D"/*-use-iso-8601*.md)"
-for want in 'who: "Ana"' "when: $(date -u +%Y-%m-%d)" 'why: "the mobile app parses ISO only"' 'source: "user message"' 'quote: "acordamos con Ana usar fechas ISO"' \
+for want in 'who: "Ana"' "when: $(date +%Y-%m-%d)" 'why: "the mobile app parses ISO only"' 'source: "user message"' 'quote: "acordamos con Ana usar fechas ISO"' \
   '- Why: the mobile app parses ISO only' '- Said by: Ana' '- Applies to: the whole project'; do
   grep -qF -- "$want" "$f" || die "missing in rule file: $want"
 done

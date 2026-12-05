@@ -26,6 +26,8 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$text" ] || { echo "save-rule: --text is required" >&2; exit 64; }
 
+q() { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"; }
+
 # One line per field, secrets removed before anything touches the disk.
 clean() { printf '%s' "$1" | tr '\r\n' '  ' | sed -E 's/  +/ /g; s/^ +| +$//g' | nsit_redact; }
 text="$(clean "$text")"; why="$(clean "$why")"; who="$(clean "$who")"; quote="$(clean "$quote")"
@@ -44,10 +46,29 @@ EOF
   exit 65
 fi
 scope="$(nsit_scope_normalize "$(clean "$scope")")"
+# A scope must be something the plugin can match, or the rule would never show up.
+bad_scope=""
+IFS=',' read -r -a gs <<<"$scope"
+for g in "${gs[@]}"; do
+  case "$g" in
+    tool:[A-Za-z]*) ;;
+    *[\*\?]*) ;;
+    *) [ -e "$(nsit_project_dir)/$g" ] || bad_scope="$g" ;;
+  esac
+done
+if [ -n "$bad_scope" ]; then
+  echo "save-rule: --scope \"$bad_scope\" matches nothing in this project. Use a folder or file that exists (src/api), a glob (src/payments/**, *.sql) or a tool (tool:Bash)." >&2
+  exit 65
+fi
 if nsit_avoid_is_path "$avoid"; then avoid="$(nsit_scope_normalize "$avoid")"; fi
 
-proj="$(nsit_project_dir)"; dir="$(nsit_rules_dir)"; mkdir -p "$dir/.state"
-base=""; case "$until" in branch-merged:*) base="$(git -C "$proj" rev-parse -q --verify HEAD 2>/dev/null)" ;; esac
+proj="$(nsit_project_dir)"; dir="$(nsit_rules_dir)"; mkdir -p "$dir/.state"; [ -f "$dir/.state/.gitignore" ] || printf '*\n' > "$dir/.state/.gitignore"
+base=""; tip=""
+case "$until" in branch-merged:*)
+  base="$(git -C "$proj" rev-parse -q --verify HEAD 2>/dev/null)"
+  tip="$(nsit_branch_tip "${until#branch-merged:}")" ||
+    echo "save-rule: warning: there is no branch \"${until#branch-merged:}\" here (local or origin) yet; the rule ends once it exists and is merged. Check the name." >&2 ;;
+esac
 
 # Things the rule cites that exist today: if one disappears later, the rule has gone stale.
 refs=""
@@ -77,7 +98,7 @@ fi
 
 out=""   # what Claude reads back
 
-# Same rule already kept: update it instead of adding a copy.
+# Same rule already kept: update it instead of adding a copy (new details win).
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   [ "$(nsit_field text "$f")" = "$text" ] || continue
@@ -87,10 +108,14 @@ while IFS= read -r f; do
   elif [ -z "$scope" ] && [ -n "$old" ]; then
     nsit_set_field "$f" scope '""'; nsit_note "$f" "Scope widened to the whole project"
   fi
-  [ -z "$why" ] || [ -n "$(nsit_field why "$f")" ] || nsit_set_field "$f" why "\"$why\""
+  [ -z "$why" ] || [ "$why" = "$(nsit_field why "$f")" ] || nsit_set_field "$f" why "$(q "$why")"
+  [ -z "$avoid" ] || [ "$avoid" = "$(nsit_field avoid "$f")" ] || { nsit_set_field "$f" avoid "$(q "$avoid")"; nsit_note "$f" "Now blocks: $avoid"; }
+  if [ -n "$until" ] && [ "$until" != "$(nsit_field until "$f")" ]; then
+    nsit_set_field "$f" until "$(q "$until")"; nsit_set_field "$f" until_base "$base"; nsit_set_field "$f" until_tip "$tip"; nsit_note "$f" "Ends: $until"
+  fi
   [ "${NSIT_KEEP_DECISION:-0}" = 1 ] || rm -f "$dir/.state/decision"
   nsit_reindex
-  echo "Already kept: $(basename "$f" .md) (no duplicate added)."
+  echo "Already kept: $(basename "$f" .md) (updated, no duplicate added)."
   exit 0
 done <<EOF
 $(nsit_active_rules)
@@ -104,10 +129,15 @@ n=1; b="$id"; while [ -e "$dir/$id.md" ]; do n=$((n+1)); id="$b-$n"; done
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   osc="$(nsit_field scope "$f")"
-  [ "$osc" = "$scope" ] || [ -z "$osc" ] || [ -z "$scope" ] || continue
+  # Same place, or a project-wide rule replacing a narrower one; never a narrow rule replacing a wide one.
+  [ "$osc" = "$scope" ] || [ -z "$scope" ] || continue
   ot="$(nsit_field text "$f")"
   rel="$(nsit_relation "$text" "$ot")"
   [ "$rel" != "none" ] || continue
+  if [ "$rel" = related ]; then
+    out="${out}POSSIBLE CONFLICT with $(nsit_field id "$f"): \"$ot\". Both are kept; ask the user whether the new rule replaces it (then: nsit.sh end $(nsit_field id "$f"))."$'\n'
+    continue
+  fi
   nsit_set_field "$f" superseded_by "$id"
   nsit_set_status "$f" superseded "Replaced by $id ($rel newer instruction: \"$text\")."
   out="${out}Replaced older rule ($rel): \"$ot\""$'\n'
@@ -125,13 +155,12 @@ for md in "$proj/CLAUDE.md" "$proj/.claude/CLAUDE.md" "$proj/CLAUDE.local.md"; d
     [ "${#l}" -ge 8 ] || continue
     case "$l" in \#*|\<*|\|*) continue ;; esac
     rel="$(nsit_relation "$text" "$l")"
-    [ "$rel" != "none" ] || continue
+    case "$rel" in similar|contradicts) ;; *) continue ;; esac
     out="${out}PROPOSAL: ${md#"$proj"/} line $ln $( [ "$rel" = similar ] && echo repeats || echo contradicts ) the new rule. Replace \"$l\" with \"$text\" so there is one instruction, not two."$'\n'
   done < "$md"
 done
 
-q() { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"; }
-where="${scope:-the whole project}"; ends="${until:-no end condition (end it with end-rule.sh when it no longer applies)}"
+where="${scope:-the whole project}"; ends="${until:-no end condition (end it with nsit.sh end when it no longer applies)}"
 {
   echo "---"
   echo "id: $id"
@@ -144,6 +173,7 @@ where="${scope:-the whole project}"; ends="${until:-no end condition (end it wit
   echo "scope: $(q "$scope")"
   echo "until: $(q "$until")"
   echo "until_base: $base"
+  echo "until_tip: $tip"
   echo "avoid: $(q "$avoid")"
   echo "refs: $(q "$refs")"
   echo "scope_seen: $scope_seen"

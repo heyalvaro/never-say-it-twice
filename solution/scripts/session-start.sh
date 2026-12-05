@@ -13,7 +13,7 @@ proj="$(nsit_project_dir)"; dir="$(nsit_rules_dir)"; st="$(nsit_state_dir)"
 root="${CLAUDE_PLUGIN_ROOT:-$(nsit_root)}"
 
 [ -d "$dir" ] && "$here/refresh.sh"
-rm -f "$st"/seen.* 2>/dev/null
+rm -f "$st"/seen.* "$st/decision" 2>/dev/null   # a new session starts clean
 
 ctx="never-say-it-twice keeps this project's agreed rules in .claude/nsit/ (summary in .claude/nsit/INDEX.md).
 How to keep them, without being asked:

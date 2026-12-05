@@ -31,17 +31,20 @@ EOF
     key="${1:-}"; reason="${2:-the user said it no longer applies}"
     [ -n "$key" ] || { echo "nsit end: give a rule id or words from the rule" >&2; exit 64; }
     lc="$(printf '%s' "$key" | tr '[:upper:]' '[:lower:]')"
-    n=0
+    # Exactly one rule: an exact id, or the only active rule whose text contains the words.
+    match=""; cands=""; nm=0
     while IFS= read -r f; do
       [ -n "$f" ] || continue
       id="$(nsit_field id "$f")"; t="$(nsit_field text "$f")"
-      case "$id" in "$key"*) ;; *) case "$(printf '%s' "$t" | tr '[:upper:]' '[:lower:]')" in *"$lc"*) ;; *) continue ;; esac ;; esac
-      nsit_set_status "$f" ended "$(printf '%s' "$reason" | nsit_redact)"
-      echo "Ended: $id  $t"; n=$((n+1))
-    done <<EOF
+      if [ "$id" = "$key" ]; then match="$f"; nm=1; cands=""; break; fi
+      case "$(printf '%s' "$t" | tr '[:upper:]' '[:lower:]')" in *"$lc"*) match="$f"; nm=$((nm+1)); cands="$cands  $id  $t"$'\n' ;; esac
+    done <<LIST
 $(nsit_active_rules)
-EOF
-    [ "$n" -gt 0 ] || { echo "No active rule matches \"$key\". Run: nsit.sh list" >&2; exit 1; }
+LIST
+    if [ "$nm" = 0 ]; then echo "No active rule matches \"$key\". Run: nsit.sh list" >&2; exit 1; fi
+    if [ "$nm" -gt 1 ]; then printf 'More than one active rule matches "%s". Give the id of one:\n%s' "$key" "$cands" >&2; exit 1; fi
+    nsit_set_status "$match" ended "$(printf '%s' "$reason" | nsit_redact)"
+    echo "Ended: $(nsit_field id "$match")  $(nsit_field text "$match")"
     nsit_reindex ;;
   dismiss) rm -f "$dir/.state/decision"; echo "OK, nothing recorded." ;;
   index) nsit_reindex; echo "$dir/INDEX.md" ;;
