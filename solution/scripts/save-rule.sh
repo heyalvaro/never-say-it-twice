@@ -49,7 +49,7 @@ scope="$(nsit_scope_normalize "$(clean "$scope")")"
 # A scope must be something the plugin can match, or the rule would never show up.
 bad_scope=""
 IFS=',' read -r -a gs <<<"$scope"
-for g in "${gs[@]}"; do
+for g in ${gs[@]+"${gs[@]}"}; do
   case "$g" in
     tool:[A-Za-z]*) ;;
     *[\*\?]*) ;;
@@ -89,7 +89,7 @@ EOF
 scope_seen=no
 if [ -n "$scope" ]; then
   IFS=',' read -r -a gs <<<"$scope"
-  for g in "${gs[@]}"; do
+  for g in ${gs[@]+"${gs[@]}"}; do
     case "$g" in tool:*) continue ;; esac
     re="$(nsit_glob_to_regex "$g")"; case "$g" in */\*\*) re="$re|$(nsit_glob_to_regex "${g%/\*\*}")" ;; esac
     if nsit_any_path_matches "$re"; then scope_seen=yes; break; fi

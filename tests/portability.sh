@@ -12,5 +12,10 @@ for f in solution/scripts/*.sh solution/hooks/*.sh tests/*.sh check try-plugin; 
   hits="$(grep -nE "$pat" "$f" | grep -vE '^[0-9]+:[[:space:]]*#' | grep -v '"command":' || true)"
   [ -z "$hits" ] || { echo "FAIL $f:"; echo "$hits"; bad=1; }
 done
+# bash 3.2 with set -u treats "${arr[@]}" of an empty array as unbound: use ${arr[@]+"${arr[@]}"}.
+for f in solution/scripts/*.sh; do
+  hits="$(grep -nE '"\$\{[A-Za-z_]+\[@\]\}"' "$f" | grep -vE '\[@\]\+' || true)"
+  [ -z "$hits" ] || { echo "FAIL $f (empty array under set -u on bash 3.2):"; echo "$hits"; bad=1; }
+done
 [ "$bad" = 0 ] || exit 1
 echo "PASS portability"

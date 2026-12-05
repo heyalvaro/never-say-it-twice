@@ -38,7 +38,7 @@ while IFS= read -r f; do
   refs="$(nsit_field refs "$f")"
   if [ -n "$refs" ]; then
     IFS=',' read -r -a rs <<<"$refs"
-    for r in "${rs[@]}"; do
+    for r in ${rs[@]+"${rs[@]}"}; do
       case "$r" in
         script:*) [ -f "$proj/package.json" ] && grep -q "\"${r#script:}\"[[:space:]]*:" "$proj/package.json" || { why_stale="package.json no longer has the script \`${r#script:}\`"; break; } ;;
         *) [ -e "$proj/$r" ] || { nt="$(renamed_to "$r")"; why_stale="\`$r\` no longer exists${nt:+ (it seems to have moved to \`$nt\`)}"; break; } ;;
@@ -48,7 +48,7 @@ while IFS= read -r f; do
   if [ -z "$why_stale" ] && [ "$(nsit_field scope_seen "$f")" = yes ]; then
     sc="$(nsit_field scope "$f")"; any=0; matched=0
     IFS=',' read -r -a gs <<<"$sc"
-    for g in "${gs[@]}"; do
+    for g in ${gs[@]+"${gs[@]}"}; do
       case "$g" in tool:*|\**) continue ;; esac
       any=1
       re="$(nsit_glob_to_regex "$g")"
