@@ -23,7 +23,7 @@ printf '%s\n%s\n%s\n' "$key" "$cmd" "$err" > "$st/failed"
 # Extension: the same command failing NSIT_REPEAT_FAILS times (default 3) in a row becomes a rule.
 # Not for tests, linters, type checks and builds: failing those several times while fixing code is normal.
 if printf ' %s ' "$cmd" | grep -qiE '[ /:](test|tests|spec|lint|eslint|tsc|typecheck|check|build|jest|vitest|pytest|mocha|rspec|phpunit|playwright|cypress|clippy|mypy|ruff)[ :]'; then
-  nsit_emit_context PostToolUseFailure "If you find out how this project really runs this (the right command, a missing step), record it with bash \"$root/scripts/save-rule.sh\" --project \"$(nsit_project_dir)\" --text \"...\" --why \"\`$cmd\` failed: ${err:-error}\" --source \"command failure\" --scope \"tool:Bash\""
+  nsit_emit_context PostToolUseFailure "If you find out how this project really runs this (the right command, a missing step), record it with bash \"$root/scripts/save-rule.sh\" --project '$(nsit_project_dir)' --text '...' --why '...' --source 'command failure' --scope 'tool:Bash' (values in single quotes; the error was: ${err:-unknown})"
   exit 0
 fi
 limit="${NSIT_REPEAT_FAILS:-3}"; case "$limit" in ''|*[!0-9]*) limit=3 ;; esac
@@ -33,11 +33,10 @@ case "$n" in ''|*[!0-9]*) n=0 ;; esac
 n=$((n+1))
 for c in "$st"/count.*; do [ -f "$c" ] && [ "$c" != "$st/count.$sum" ] && rm -f "$c"; done
 if [ "$n" -ge "$limit" ]; then
+  # Only a reminder: a command that keeps failing (a server still starting, a flaky test) is not a rule.
   rm -f "$st/count.$sum"
-  NSIT_KEEP_DECISION=1 "$here/save-rule.sh" --text "\`$cmd\` keeps failing here: find the cause before running it again" \
-    --why "it failed $n times in a row${err:+, last error: $err}" --source "repeated command failure" --who "claude" --scope "tool:Bash" >/dev/null 2>&1
-  nsit_emit_context PostToolUseFailure "\`$cmd\` failed $n times in a row, so this is now a kept rule. Find the cause instead of retrying."
+  nsit_emit_context PostToolUseFailure "\`$cmd\` failed $n times in a row. Stop retrying it and find the cause. If the cause is something about this project the next session should know, record it with bash \"$root/scripts/save-rule.sh\" --project '$(nsit_project_dir)' --text '...' --why '...' --source 'command failure' --scope 'tool:Bash'."
   exit 0
 fi
 printf '%s\n%s\n' "$n" "$cmd" > "$st/count.$sum"
-nsit_emit_context PostToolUseFailure "If you find out how this project really runs this (the right command, a missing step), record it so the next session does not fail the same way: bash \"$root/scripts/save-rule.sh\" --project \"$(nsit_project_dir)\" --text \"...\" --why \"\`$cmd\` failed: ${err:-error}\" --source \"command failure\" --scope \"tool:Bash\""
+nsit_emit_context PostToolUseFailure "If you find out how this project really runs this (the right command, a missing step), record it so the next session does not fail the same way: bash \"$root/scripts/save-rule.sh\" --project '$(nsit_project_dir)' --text '...' --why '...' --source 'command failure' --scope 'tool:Bash' (values in single quotes; the error was: ${err:-unknown})"

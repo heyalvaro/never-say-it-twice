@@ -32,7 +32,17 @@ if [ "$bad" = "$good" ]; then
   [ -n "$steps" ] || exit 0
   # Only after an environment error (service down, missing file or tool). A failing test fixed by edits
   # is ordinary work, not a missing step.
-  if ! printf '%s' "$err" | grep -qiE 'ECONNREFUSED|connection refused|could not connect|not running|No such file|not found|cannot find module|ENOENT|missing|is not installed|Is the docker daemon'; then
+  setup=1
+  while IFS= read -r stp; do
+    [ -n "$stp" ] || continue
+    case "$(nsit_cmd_norm "$stp")" in
+      docker\ *|docker-compose\ *|podman\ *|supabase\ *|make\ *|brew\ *|systemctl\ *|service\ *|pg_ctl\ *|redis-server*|*" install"|*" install "*|*" i"|"npm ci"*|"pnpm i"*|"yarn"|"bundle install"*|"pip install"*|"uv sync"*|"poetry install"*|*migrate*|*" db:"*|*" prisma "*) ;;
+      *) setup=0 ;;
+    esac
+  done <<STEPS
+$steps
+STEPS
+  if [ "$setup" = 0 ] || ! printf '%s' "$err" | grep -qiE 'ECONNREFUSED|connection refused|could not connect to|Is the docker daemon|is not running|command not found|is not installed|cannot find module|ERR_MODULE_NOT_FOUND|no such table|relation .* does not exist|database .* does not exist'; then
     nsit_emit_context PostToolUse "\`$good\` works now. If something you ran before it was a required step, record that lesson with save-rule.sh; otherwise ignore this."
     exit 0
   fi
@@ -57,5 +67,5 @@ if [ "$p_b" = "$p_g" ] && [ "$typo" -le 2 ] && [ "$unknown" = 1 ]; then
     --source "command failure, fixed by the next command" --who "claude" --scope "tool:Bash" 2>&1 | head -n 1)"
   nsit_emit_context PostToolUse "Lesson kept: \`$bad\` failed and \`$good\` worked. ($out) If that is wrong, end it with nsit.sh end."
 else
-  nsit_emit_context PostToolUse "Earlier \`$bad\` failed${err:+ ($err)} and now \`$good\` worked. If the second one is how this project really does it, record that lesson with bash \"$root/scripts/save-rule.sh\" --project \"$(nsit_project_dir)\" --text ... --why ... --source \"command failure\" --scope \"tool:Bash\"; otherwise ignore this."
+  nsit_emit_context PostToolUse "Earlier \`$bad\` failed${err:+ ($err)} and now \`$good\` worked. If the second one is how this project really does it, record that lesson with bash \"$root/scripts/save-rule.sh\" --project '$(nsit_project_dir)' --text '...' --why '...' --source 'command failure' --scope 'tool:Bash' (values in single quotes); otherwise ignore this."
 fi

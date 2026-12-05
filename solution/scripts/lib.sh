@@ -156,7 +156,29 @@ EOF
 # ---------- rule files ----------
 
 # Read one frontmatter field: nsit_field <key> <file>
-nsit_field() { awk -v k="$1" 'NR==1&&$0!="---"{exit} NR>1&&/^---$/{exit} NR>1{i=index($0,": "); if(substr($0,1,i-1)==k){v=substr($0,i+2); gsub(/^"|"$/,"",v); gsub(/\\"/,"\"",v); print v; exit}}' "$2"; }
+nsit_field() { awk -v k="$1" 'NR==1&&$0!="---"{exit} NR>1&&/^---$/{exit} NR>1{i=index($0,": "); if(substr($0,1,i-1)==k){v=substr($0,i+2); sub(/^"/,"",v); sub(/"$/,"",v); gsub(/\\\\/,"\001",v); gsub(/\\"/,"\"",v); gsub(/\001/,"\\",v); print v; exit}}' "$2"; }
+
+# All rules in one pass (fast with many rules). One line per rule, fields split by \037 (read with IFS=$'\037'):
+#   file id status scope avoid until text why who when source violations
+# nsit_load_rules [active|live|all]   (live = active and stale)
+nsit_load_rules() {
+  local dir want="${1:-active}"; dir="$(nsit_rules_dir)"
+  set -- "$dir"/*.md
+  [ -f "$1" ] || return 0
+  awk -v want="$want" '
+    function un(v) { sub(/^"/, "", v); sub(/"$/, "", v); gsub(/\\\\/, "\001", v); gsub(/\\"/, "\"", v); gsub(/\001/, "\\", v); gsub(/\t/, " ", v); return v }
+    function flush() {
+      if (fname == "" || fname ~ /\/INDEX\.md$/) return
+      st = F["status"]
+      if (want == "active" && st != "active") return
+      if (want == "live" && st != "active" && st != "stale") return
+      printf "%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\n", fname, F["id"], st, F["scope"], F["avoid"], F["until"], F["text"], F["why"], F["who"], F["when"], F["source"], F["violations"]
+    }
+    FNR == 1 { flush(); fname = FILENAME; split("", F); infm = ($0 == "---"); next }
+    infm && /^---$/ { infm = 0; next }
+    infm { i = index($0, ": "); if (i) F[substr($0, 1, i - 1)] = un(substr($0, i + 2)) }
+    END { flush() }' "$@"
+}
 
 # Set (or add) one frontmatter field: nsit_set_field <file> <key> <value>
 nsit_set_field() {
@@ -255,7 +277,8 @@ nsit_until_met() {  # <condition> [base-sha] [remembered-tip]
 # ---------- scope and paths ----------
 
 # One glob to an anchored regex: `**` crosses folders, `*` and `?` do not.
-nsit_glob_to_regex() {
+nsit_glob_to_regex() { nsit_g2r "$1"; printf '%s' "$NSIT_RE"; }
+nsit_g2r() {
   local g="$1" out="" i c n=${#1}
   for ((i=0;i<n;i++)); do
     c="${g:i:1}"
@@ -269,7 +292,7 @@ nsit_glob_to_regex() {
       *) out+="$c" ;;
     esac
   done
-  printf '^%s$' "$out"
+  NSIT_RE="^$out\$"
 }
 
 # Normalize a scope list: "src/api" or "src/api/" (a folder) -> "src/api/**"; "*.sql" -> "**/*.sql";
@@ -308,31 +331,39 @@ nsit_strip_heredocs() {
 
 # Strip the worktree part of a path, so .claude/worktrees/<name>/src/x is treated as src/x.
 nsit_rel_path() {
-  local w="$1" proj; proj="$(nsit_project_dir)"
+  local w="$1" proj="${NSIT_PROJ:-}"; [ -n "$proj" ] || proj="$(nsit_project_dir)"
   w="${w#"$proj"/}"; w="${w#./}"
   case "$w" in .claude/worktrees/*/*) w="${w#.claude/worktrees/*/}" ;; esac
   printf '%s' "$w"
 }
 
 # Does a scope apply to a tool call? nsit_scope_match <scope> <tool> <path> <command>
-nsit_scope_match() {
-  local scope="$1" tool="$2" path="$3" cmd="$4" proj g re w rc=1 words
-  [ -n "${scope//[[:space:],]/}" ] || return 0
-  proj="$(nsit_project_dir)"
-  words="$path"
+nsit_scope_match() { nsit_scope_match_w "$1" "$2" "$(nsit_words_of "$3" "$4")"; }
+
+# The words to compare with scopes: the file path, and the words of a Bash command (relative to the project).
+nsit_words_of() {  # <path> <command>
+  local w out
+  out="$(nsit_rel_path "$1")"
   set -f
-  local IFS=$' \t\n'
-  for w in $(nsit_cmd_words "$cmd"); do words="$words"$'\n'"$w"; done
-  IFS=','
+  for w in $(nsit_cmd_words "$2"); do out="$out"$'\n'"$(nsit_rel_path "$w")"; done
+  set +f
+  printf '%s' "$out"
+}
+
+nsit_scope_match_w() {  # <scope> <tool> <words, one per line>
+  local scope="$1" tool="$2" words="$3" g w rc=1 lt
+  [ -n "${scope//[[:space:],]/}" ] || return 0
+  lt="$(printf '%s' "$tool" | tr '[:upper:]' '[:lower:]')"
+  local IFS=','
+  set -f
   for g in $scope; do
     case "$g" in
-      tool:*) [ "$(printf '%s' "${g#tool:}" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$tool" | tr '[:upper:]' '[:lower:]')" ] && { rc=0; break; }; continue ;;
+      tool:*) [ "$(printf '%s' "${g#tool:}" | tr '[:upper:]' '[:lower:]')" = "$lt" ] && { rc=0; break; }; continue ;;
     esac
-    re="$(nsit_glob_to_regex "$g")"
+    nsit_g2r "$g"
     while IFS= read -r w; do
       [ -n "$w" ] || continue
-      w="$(nsit_rel_path "$w")"
-      if [[ "$w" =~ $re ]]; then rc=0; break 2; fi
+      if [[ "$w" =~ $NSIT_RE ]]; then rc=0; break 2; fi
     done <<EOF
 $words
 EOF
@@ -410,24 +441,49 @@ nsit_was_project_path() {
 }
 
 nsit_avoid_is_path() {
-  case "$1" in ''|*" "*) return 1 ;; */*|*\**) return 0 ;; .*|*.[A-Za-z0-9]*) return 0 ;; esac
-  [ -e "$(nsit_project_dir)/$1" ]
+  local base="${1%/\*\*}"
+  [ -n "$1" ] || return 1
+  [ -e "$(nsit_project_dir)/$base" ] && return 0
+  case "$1" in *" "*) return 1 ;; */*|*\**) return 0 ;; .*|*.[A-Za-z0-9]*) return 0 ;; esac
+  return 1
+}
+
+# Does a Bash command run this file? (./x.sh, bash x.sh, sh scripts/x.sh, python3 x.py, source x.sh)
+nsit_bash_runs_path() {  # <command> <cwd relative to the project> <path>
+  local cmd seg w1 w2 nl=$'\n' sep p rel="$2" want="$3"
+  cmd="$(nsit_strip_heredocs "$1" | sed -E "s/[\"']//g")"
+  for sep in ';' '&' '|' '(' ')' '`'; do cmd="${cmd//"$sep"/$nl}"; done
+  while IFS= read -r seg; do
+    set -f; set -- $seg; set +f
+    while [ $# -gt 0 ]; do case "$1" in sudo|env|then|do|else|time|exec|nohup|[A-Za-z_]*=*) shift ;; *) break ;; esac; done
+    w1="${1:-}"; w2="${2:-}"
+    case "$w1" in bash|sh|zsh|source|.|python|python3|node|ruby|perl|deno|bun) w1="$w2" ;; esac
+    [ -n "$w1" ] || continue
+    case "$w1" in /*) p="$(nsit_rel_path "$w1")" ;; *) p="${w1#./}"; [ -z "$rel" ] || p="$rel/$p" ;; esac
+    [ "$p" = "$want" ] && return 0
+  done <<EOF
+$cmd
+EOF
+  return 1
 }
 
 # Paths a Bash command writes to: arguments of file-changing programs and redirect targets.
 # Reading (cat, grep, ls, git diff, eslint...) is not writing.
-nsit_bash_write_targets() {
-  local cmd seg w prog sub dir="" nl=$'\n' sep args
+nsit_bash_write_targets() {  # <command> [cwd relative to the project]
+  local cmd seg w prog sub dir="${2:-}" nl=$'\n' sep args d
   cmd="$(nsit_strip_heredocs "$1" | sed -E "s/[\"']//g")"
   # redirect targets anywhere
-  printf '%s' "$cmd" | grep -oE '[0-9&]?>>?[ ]*[^ ;&|<>]+' | sed -E 's/^[0-9&]?>>?[ ]*//' | grep -vE '^(/dev/|&)' || true
+  printf '%s' "$cmd" | grep -oE '[0-9&]?>>?[ ]*[^ ;&|<>]+' | sed -E 's/^[0-9&]?>>?[ ]*//' | grep -vE '^(/dev/|&)' |
+    while IFS= read -r w; do case "$w" in /*) printf '%s\n' "$w" ;; *) printf '%s\n' "${dir:+$dir/}$w" ;; esac; done
   for sep in ';' '&' '|' '(' ')' '`'; do cmd="${cmd//"$sep"/$nl}"; done
   while IFS= read -r seg; do
     seg="$(nsit_cmd_norm "$seg" | sed -E 's/[0-9&]?>>?[ ]*[^ ]+//g')"
     [ -n "$seg" ] || continue
     prog="${seg%% *}"; args="${seg#"$prog"}"
     case "$prog" in
-      cd) dir="$(printf '%s' "$args" | awk '{print $1}')"; dir="${dir%/}"; continue ;;
+      cd) d="$(printf '%s' "$args" | awk '{print $1}')"; d="${d%/}"
+          case "$d" in /*) dir="$(nsit_rel_path "$d")" ;; ..) dir="${dir%/*}"; [ "$dir" != "${2:-}" ] || dir="" ;; ''|.) ;; *) dir="${dir:+$dir/}$d" ;; esac
+          continue ;;
       rm|rmdir|unlink|mv|cp|tee|touch|truncate|ln|mkdir|chmod|chown|install|rsync|dd|patch|shred) ;;
       sed|perl) case " $args " in *" -i"*|*" -pi"*|*" --in-place"*) ;; *) continue ;; esac ;;
       git) sub="$(printf '%s' "$args" | awk '{print $1}')"
@@ -451,10 +507,11 @@ nsit_avoid_match() {
   [ -n "$avoid" ] || return 1
   if nsit_avoid_is_path "$avoid"; then
     case "$tool" in
-      Edit|Write|MultiEdit|NotebookEdit) nsit_scope_match "$(nsit_scope_normalize "$avoid")" "$tool" "$path" "" ;;
-      Bash) local t
-            t="$(nsit_bash_write_targets "$cmd" | tr '\n' ' ')"
-            [ -n "${t// /}" ] && nsit_scope_match "$(nsit_scope_normalize "$avoid")" Bash "" "$t" ;;
+      Edit|Write|MultiEdit|NotebookEdit) nsit_scope_match_w "$(nsit_scope_normalize "$avoid")" "$tool" "$(nsit_rel_path "$path")" ;;
+      Bash) local t base="${avoid%/\*\*}"
+            case "$base" in *[\*\?]*) ;; *) [ -f "$(nsit_project_dir)/$base" ] && nsit_bash_runs_path "$cmd" "${NSIT_CWD_REL:-}" "$base" && return 0 ;; esac
+            t="${NSIT_TARGETS-$(nsit_bash_write_targets "$cmd" "${NSIT_CWD_REL:-}")}"
+            [ -n "${t//[[:space:]]/}" ] && nsit_scope_match_w "$(nsit_scope_normalize "$avoid")" Bash "$t" ;;
       *) return 1 ;;
     esac
     return

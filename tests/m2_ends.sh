@@ -7,7 +7,10 @@ git add -A; git commit -qm files
 # Free-text end conditions are refused with the grammar, so they are never silently ignored.
 rc=0; save --text "Freeze checkout" --until "when the redesign is merged" >/dev/null 2>"$T/e" || rc=$?
 [ "$rc" = 65 ] && grep -q 'branch-merged:NAME' "$T/e" || die "free-text until accepted"
-save --text "Old flag" --until "2020-01-01" >/dev/null   # bare date is normalized
+rc=0; save --text "Old flag" --until "2020-01-01" >/dev/null 2>&1 || rc=$?; [ "$rc" = 65 ] || die "past date accepted"
+save --text "Old flag" --until "2999-01-01" >/dev/null   # bare date is normalized
+grep -q '^until: "date:2999-01-01"' "$D"/*old-flag*.md || die "bare date not normalized"
+nsit_set_field "$(ls "$D"/*old-flag*.md)" until '"date:2020-01-01"'   # time passes
 bash "$S/refresh.sh"; [ "$(status_of "Old flag")" = expired ] || die "past date did not expire"
 save --text "Wait for the new module" --until "file-exists:src/new/index.ts" >/dev/null
 bash "$S/refresh.sh"; [ "$(status_of "Wait for the new module")" = active ] || die "file-exists ended early"

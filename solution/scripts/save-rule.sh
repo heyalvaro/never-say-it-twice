@@ -29,8 +29,9 @@ done
 q() { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"; }
 
 # One line per field, secrets removed before anything touches the disk.
-clean() { printf '%s' "$1" | tr '\r\n' '  ' | sed -E 's/  +/ /g; s/^ +| +$//g' | nsit_redact; }
-text="$(clean "$text")"; why="$(clean "$why")"; who="$(clean "$who")"; quote="$(clean "$quote")"
+clean() { printf '%s' "$1" | tr '\r\n\t' '   ' | sed -E 's/  +/ /g; s/^ +| +$//g' | nsit_redact; }
+cap() { local v="$1" n="$2"; [ "${#v}" -le "$n" ] && printf '%s' "$v" || printf '%s...' "${v:0:$n}"; }
+text="$(cap "$(clean "$text")" 300)"; why="$(cap "$(clean "$why")" 300)"; who="$(cap "$(clean "$who")" 80)"; quote="$(cap "$(clean "$quote")" 300)"
 source="$(clean "$source")"; avoid="$(clean "$avoid")"
 [ -n "$who" ] || who="user"
 
@@ -45,6 +46,11 @@ save-rule: --until must use one of these forms (or be left empty and the rule en
 EOF
   exit 65
 fi
+case "$until" in date:*)
+  if [[ "${until#date:}" < "$(nsit_today)" ]]; then
+    echo "save-rule: --until $until is already in the past. Give a future date, or leave --until out." >&2; exit 65
+  fi ;;
+esac
 scope="$(nsit_scope_normalize "$(clean "$scope")")"
 # A scope must be something the plugin can match, or the rule would never show up.
 bad_scope=""
@@ -109,13 +115,21 @@ while IFS= read -r f; do
     nsit_set_field "$f" scope '""'; nsit_note "$f" "Scope widened to the whole project"
   fi
   [ -z "$why" ] || [ "$why" = "$(nsit_field why "$f")" ] || nsit_set_field "$f" why "$(q "$why")"
-  [ -z "$avoid" ] || [ "$avoid" = "$(nsit_field avoid "$f")" ] || { nsit_set_field "$f" avoid "$(q "$avoid")"; nsit_note "$f" "Now blocks: $avoid"; }
-  if [ -n "$until" ] && [ "$until" != "$(nsit_field until "$f")" ]; then
-    nsit_set_field "$f" until "$(q "$until")"; nsit_set_field "$f" until_base "$base"; nsit_set_field "$f" until_tip "$tip"; nsit_note "$f" "Ends: $until"
+  # A block is never weakened from here (Claude runs this without asking): changing what a rule blocks or
+  # when it ends is the user's call, through nsit.sh end and a new rule.
+  oav="$(nsit_field avoid "$f")"; oun="$(nsit_field until "$f")"; kept_note=""
+  if [ -n "$avoid" ] && [ "$avoid" != "$oav" ]; then
+    if [ -z "$oav" ]; then nsit_set_field "$f" avoid "$(q "$avoid")"; nsit_note "$f" "Now blocks: $avoid"
+    else kept_note="$kept_note It still blocks \`$oav\`."; fi
+  fi
+  if [ -n "$until" ] && [ "$until" != "$oun" ]; then
+    if [ -z "$oun" ] && [ -z "$oav" ]; then
+      nsit_set_field "$f" until "$(q "$until")"; nsit_set_field "$f" until_base "$base"; nsit_set_field "$f" until_tip "$tip"; nsit_note "$f" "Ends: $until"
+    else kept_note="$kept_note Its end condition stays ${oun:-open}."; fi
   fi
   [ "${NSIT_KEEP_DECISION:-0}" = 1 ] || rm -f "$dir/.state/decision"
   nsit_reindex
-  echo "Already kept: $(basename "$f" .md) (updated, no duplicate added)."
+  echo "Already kept: $(basename "$f" .md) (updated, no duplicate added).${kept_note:+$kept_note To change that, ask the user to end the rule (nsit.sh end) and record a new one.}"
   exit 0
 done <<EOF
 $(nsit_active_rules)
@@ -134,9 +148,18 @@ while IFS= read -r f; do
   ot="$(nsit_field text "$f")"
   rel="$(nsit_relation "$text" "$ot")"
   [ "$rel" != "none" ] || continue
-  if [ "$rel" = related ]; then
-    out="${out}POSSIBLE CONFLICT with $(nsit_field id "$f"): \"$ot\". Both are kept; ask the user whether the new rule replaces it (then: nsit.sh end $(nsit_field id "$f"))."$'\n'
+  oav="$(nsit_field avoid "$f")"; oun="$(nsit_field until "$f")"
+  # A rule that blocks something is never retired from here: a contradiction, or a restatement that would
+  # block something else, is shown to the user instead.
+  if [ "$rel" = related ] || { [ -n "$oav" ] && { [ "$rel" = contradicts ] || { [ -n "$avoid" ] && [ "$avoid" != "$oav" ]; }; }; }; then
+    out="${out}POSSIBLE CONFLICT with $(nsit_field id "$f"): \"$ot\". Both are kept; ask the user whether the new rule replaces it (if so, they end the old one: nsit.sh end $(nsit_field id "$f"))."$'\n'
     continue
+  fi
+  # The same rule in other words keeps the old one's place, end condition and block unless given new ones.
+  if [ "$rel" = similar ]; then
+    if [ -z "$scope" ] && [ -n "$osc" ]; then scope="$osc"; scope_seen="$(nsit_field scope_seen "$f")"; fi
+    if [ -z "$avoid" ] && [ -n "$oav" ]; then avoid="$oav"; fi
+    if [ -z "$until" ] && [ -n "$oun" ]; then until="$oun"; base="$(nsit_field until_base "$f")"; tip="$(nsit_field until_tip "$f")"; fi
   fi
   nsit_set_field "$f" superseded_by "$id"
   nsit_set_status "$f" superseded "Replaced by $id ($rel newer instruction: \"$text\")."
@@ -148,9 +171,11 @@ EOF
 # CLAUDE.md lines that repeat or contradict the new rule: propose replacing them (one source of truth).
 for md in "$proj/CLAUDE.md" "$proj/.claude/CLAUDE.md" "$proj/CLAUDE.local.md"; do
   [ -f "$md" ] || continue
-  ln=0
+  ln=0; fence=0
   while IFS= read -r line || [ -n "$line" ]; do
     ln=$((ln+1))
+    case "$line" in *'```'*) fence=$((1-fence)); continue ;; esac
+    [ "$fence" = 0 ] || continue
     l="$(printf '%s' "$line" | sed -E 's/^[[:space:]]*([-*+]|[0-9]+\.)[[:space:]]+//')"
     [ "${#l}" -ge 8 ] || continue
     case "$l" in \#*|\<*|\|*) continue ;; esac

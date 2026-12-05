@@ -29,6 +29,6 @@ case "$out" in *"record that lesson"*) ;; *) die "no nudge for an uncertain pair
 # Extension: the same command failing three times in a row becomes a rule.
 for i in 1 2; do fail_cmd "terraform plan" "Error: no credentials" >/dev/null; done
 out="$(fail_cmd "terraform plan" "Error: no credentials")"
-case "$out" in *"3 times in a row"*) ;; *) die "repeat failure not kept" ;; esac
-grep -lq 'terraform plan` keeps failing' "$D"/*.md || die "repeat rule missing"
+case "$out" in *"3 times in a row"*) ;; *) die "repeat failure not reported" ;; esac
+! grep -lq "terraform plan" "$D"/*.md 2>/dev/null || die "a repeated failure became a rule"
 echo "PASS m4_learn"

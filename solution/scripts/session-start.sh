@@ -17,27 +17,26 @@ rm -f "$st"/seen.* "$st/decision" 2>/dev/null   # a new session starts clean
 
 ctx="never-say-it-twice keeps this project's agreed rules in .claude/nsit/ (summary in .claude/nsit/INDEX.md).
 How to keep them, without being asked:
-- When the user states a lasting decision, preference, prohibition or correction, even in passing, record it once:
-  bash \"$root/scripts/save-rule.sh\" --project \"$proj\" --text \"<rule, one line>\" --why \"<their reason>\" --who \"<who said it, if named; else user>\" --quote \"<their words>\" --scope \"<folder globs like src/api/** or tool:Bash; empty = whole project>\" --until \"<date:YYYY-MM-DD | branch-merged:NAME | file-exists:PATH | file-missing:PATH; empty if open-ended>\" --avoid \"<only for prohibitions: the exact command, e.g. npm install, or a path glob, e.g. gen/**>\"
-- When something fails and you find out how the project really works, record that lesson the same way with --source \"command failure\" and the failed command in --why.
-- When a rule stops applying (branch merged, work done, the user says so): bash \"$root/scripts/nsit.sh\" --project \"$proj\" end \"<id or words>\" \"<reason>\". List: nsit.sh list.
-- If save-rule prints PROPOSAL lines, show the user the replacement and update CLAUDE.md, so there is one instruction instead of two.
+- When the user states a lasting decision, preference, prohibition or correction, even in passing, record it once. Put each value in single quotes (write an apostrophe as ’); leave out flags you do not need:
+  bash \"$root/scripts/save-rule.sh\" --project '$proj' --text '<rule, one line>' --why '<their reason>' --who '<who said it, if named; else user>' --quote '<their words>' --scope '<folder or glob like src/api, *.sql, or tool:Bash; leave out = whole project>' --until '<date:YYYY-MM-DD | branch-merged:NAME | file-exists:PATH | file-missing:PATH>' --avoid '<only for prohibitions: the exact command, e.g. npm install, or a path, e.g. gen/**>'
+- When something fails and you find out how the project really works, record that lesson the same way with --source 'command failure' and the failed command in --why.
+- When a rule seems to have stopped applying, tell the user; ending it is their call: bash \"$root/scripts/nsit.sh\" --project '$proj' end '<id>' '<reason>' (asks their permission). List: nsit.sh list.
+- If save-rule prints PROPOSAL or POSSIBLE CONFLICT lines, show them to the user and do what they decide.
 Never put secrets in a rule."
 
 glob="" scoped=0
 if [ -d "$dir" ]; then
-  while IFS= read -r f; do
+  while IFS=$'\037' read -r f id status sc av un text why who when src viol; do
     [ -n "$f" ] || continue
-    sc="$(nsit_field scope "$f")"
     if [ -n "$sc" ]; then scoped=$((scoped+1)); continue; fi
-    line="- $(nsit_field text "$f")"
-    w="$(nsit_field why "$f")"; [ -z "$w" ] || line="$line. Why: $w"
-    line="$line. Said by $(nsit_field who "$f") on $(nsit_field when "$f") ($(nsit_field source "$f"))"
-    u="$(nsit_field until "$f")"; [ -z "$u" ] || line="$line. Ends: $u"
-    a="$(nsit_field avoid "$f")"; [ -z "$a" ] || line="$line. \`$a\` is blocked"
+    line="- $text"
+    [ -z "$why" ] || line="$line. Why: $why"
+    line="$line. Said by $who on $when ($src)"
+    [ -z "$un" ] || line="$line. Ends: $un"
+    [ -z "$av" ] || line="$line. \`$av\` is blocked"
     glob="$glob$line"$'\n'
   done <<LIST
-$(nsit_active_rules)
+$(nsit_load_rules active)
 LIST
 fi
 [ -z "$glob" ] || ctx="$ctx
