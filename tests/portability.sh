@@ -12,6 +12,11 @@ for f in solution/scripts/*.sh solution/hooks/*.sh tests/*.sh check try-plugin d
   hits="$(grep -nE "$pat" "$f" | grep -vE '^[0-9]+:[[:space:]]*#' | grep -v '"command":' || true)"
   [ -z "$hits" ] || { echo "FAIL $f:"; echo "$hits"; bad=1; }
 done
+# bash 3.2 mis-parses `case ... in x)` inside $( ... ): the ")" closes the substitution.
+for f in solution/scripts/*.sh demo; do
+  hits="$(grep -nE '\$\([^)]*case .* in [^(]' "$f" || true)"
+  [ -z "$hits" ] || { echo "FAIL $f (case inside \$( ) breaks bash 3.2):"; echo "$hits"; bad=1; }
+done
 # bash 3.2 with set -u treats "${arr[@]}" of an empty array as unbound: use ${arr[@]+"${arr[@]}"}.
 for f in solution/scripts/*.sh; do
   hits="$(grep -nE '"\$\{[A-Za-z_]+\[@\]\}"' "$f" | grep -vE '\[@\]\+' || true)"

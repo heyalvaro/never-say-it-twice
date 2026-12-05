@@ -207,6 +207,13 @@ nsit_rule_files() {  # every rule file
     printf '%s\n' "$f"
   done
 }
+nsit_live_rule_files() {  # active and stale rules (a stale rule can still be ended)
+  local f
+  nsit_rule_files | while IFS= read -r f; do
+    case "$(nsit_field status "$f")" in active|stale) printf '%s\n' "$f" ;; esac
+  done
+}
+
 nsit_active_rules() {
   local f
   nsit_rule_files | while IFS= read -r f; do [ "$(nsit_field status "$f")" = active ] && printf '%s\n' "$f"; done

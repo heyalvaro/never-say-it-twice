@@ -72,7 +72,10 @@ out="$(pre Bash "" "npm install")"
 case "$out" in *"Do not work around"*"--project"*) ;; *) die "deny text: $out" ;; esac
 
 # 150 rules stay fast.
-for i in $(seq 1 150); do save --text "Rule number $i about area$i" --scope tool:Bash >/dev/null 2>&1; done
+# (written directly: saving 150 rules one by one is slow and is not what this measures)
+for i in $(seq 1 150); do
+  printf -- '---\nid: perf-%s\ntext: "Rule number %s about area%s"\nwhy: ""\nwho: "user"\nwhen: 2026-12-05\nsource: "user message"\nscope: "tool:Bash"\nuntil: ""\navoid: ""\nrefs: ""\nscope_seen: no\nstatus: active\nviolations: 0\n---\n' "$i" "$i" "$i" > "$D/perf-$i.md"
+done
 pre Bash "" "ls" >/dev/null   # warm-up (runs the throttled refresh)
 t0=$(date +%s); pre Bash "" "git status" >/dev/null; t1=$(date +%s)
 [ $((t1 - t0)) -le 3 ] || die "PreToolUse took $((t1 - t0))s with 150 rules"

@@ -39,7 +39,7 @@ EOF
       if [ "$id" = "$key" ]; then match="$f"; nm=1; cands=""; break; fi
       case "$(printf '%s' "$t" | tr '[:upper:]' '[:lower:]')" in *"$lc"*) match="$f"; nm=$((nm+1)); cands="$cands  $id  $t"$'\n' ;; esac
     done <<LIST
-$(nsit_rule_files | while IFS= read -r x; do case "$(nsit_field status "$x")" in active|stale) printf '%s\n' "$x" ;; esac; done)
+$(nsit_live_rule_files)
 LIST
     if [ "$nm" = 0 ]; then echo "No active rule matches \"$key\". Run: nsit.sh list" >&2; exit 1; fi
     if [ "$nm" -gt 1 ]; then printf 'More than one active rule matches "%s". Give the id of one:\n%s' "$key" "$cands" >&2; exit 1; fi
