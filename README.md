@@ -75,6 +75,29 @@ and long random tokens.
 
 Commands: `nsit.sh list [--all]`, `nsit.sh end <id> '<reason>'` (asks your permission), `nsit.sh dismiss`.
 
+## Running it the way it will be judged
+
+- **Interactive or headless (`claude -p`):** the hooks behave the same. Blocks are hook denies, which also apply
+  when permissions are auto-approved. In headless runs the `Stop` check can add one extra turn so Claude records
+  a decision it noticed.
+- **Several sessions on one working copy:** everything lives in the project (`.claude/nsit/`), so a later
+  session picks up what an earlier one kept. Nothing is written outside the project.
+- **A team:** commit `.claude/nsit/` and teammates with the plugin get the same rules, with who agreed them.
+  `.state/` is git-ignored.
+- **What the machine needs:** `bash` (3.2 or newer), `git`, and the standard `awk`, `sed`, `grep`. No `node`,
+  `python3` or `jq` required.
+
+## Claude Code configuration
+
+What this entry was built with, all in the repo:
+
+- `CLAUDE.md`: the project rules Claude Code followed (roles, branch rules, portability, language).
+- `.claude/settings.json`: the permissions given to Claude Code in this repo (work log only).
+- `.github/workflows/round.yml` (on `main`): the review loop that ran Claude Code in GitHub Actions as lead and
+  implementer, with `--permission-mode default` and an explicit list of allowed tools.
+- `.claude-plugin/marketplace.json` and `solution/.claude-plugin/plugin.json`: how the plugin is published and
+  installed.
+
 ## Development
 
 - Plugin: `solution/` (hooks in `solution/hooks/hooks.json`, scripts in `solution/scripts/`, skill in
