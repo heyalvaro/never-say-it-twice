@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# ./demo: the six jobs in about ten seconds, offline, without Claude. It creates a throwaway git project,
+# feeds the plugin's hooks the same JSON Claude Code sends them, and prints what Claude would be told.
+set -uo pipefail
+root="$(cd "$(dirname "$0")" && pwd)"; S="$root/solution/scripts"
+. "$S/lib.sh"
+T="$(mktemp -d "${TMPDIR:-/tmp}/nsit-demo.XXXXXX")"; export CLAUDE_PROJECT_DIR="$T"; cd "$T" || exit 1
+git init -q; git config user.email demo@example.com; git config user.name demo
+mkdir -p src/legacy src/app; echo 'old' > src/legacy/checkout.js; echo 'new' > src/app/page.tsx
+printf '{"scripts":{"test":"echo ok","lint":"echo ok"}}\n' > package.json
+printf -- '- Use yarn for installs\n' > CLAUDE.md
+git add -A; git commit -qm init; git branch redesign
+
+js() { nsit_json_str "$1"; }
+hook() { bash "$S/$1"; }
+ctx() { sed -nE 's/.*"(additionalContext|permissionDecisionReason)":"(.*)"[}][}]$/\2/p' | awk '{ gsub(/\\n/, "\n"); gsub(/\\"/, "\""); print }'; }
+say() { printf '\n\033[1m%s\033[0m\n' "$1"; }
+show() { sed 's/^/    /'; }
+
+say "1. Remember what was agreed, and why"
+echo "  You, in passing: \"Don't touch src/legacy until the redesign branch is merged, the client demo uses it.\""
+printf '{"session_id":"a","cwd":%s,"prompt":%s}' "$(js "$T")" "$(js "Don't touch src/legacy until the redesign branch is merged, the client demo uses it")" | hook detect-decision.sh | ctx | head -n 1 | sed 's/ If it does.*/ (the hook asks Claude to record it)/' | show
+echo "  Claude records it:"
+bash "$S/save-rule.sh" --project "$T" --text "Do not edit src/legacy" --why "the client demo uses it" --who "Alvaro" \
+  --quote "Don't touch src/legacy until the redesign branch is merged" --scope src/legacy --until branch-merged:redesign --avoid "src/legacy/**" | show
+
+say "6. Stop it being broken again (next week, a new session)"
+echo "  Claude tries to edit src/legacy/checkout.js:"
+printf '{"session_id":"b","cwd":%s,"tool_name":"Edit","tool_input":{"file_path":%s}}' "$(js "$T")" "$(js "$T/src/legacy/checkout.js")" | hook pre-tool-use.sh | ctx | sed 's/ Tell the user.*//' | show
+echo "  ...and through the shell: rm src/legacy/checkout.js"
+printf '{"session_id":"b","cwd":%s,"tool_name":"Bash","tool_input":{"command":"rm src/legacy/checkout.js"}}' "$(js "$T")" | hook pre-tool-use.sh | grep -q '"deny"' && echo "    denied too" || echo "    allowed (unexpected)"
+
+say "3. Apply a rule only where it belongs"
+bash "$S/save-rule.sh" --project "$T" --text "Pages show dates as 5 Dec 2026" --why "users read them on phones" --scope src/app >/dev/null
+echo "  A rule for src/app: \"Pages show dates as 5 Dec 2026\". Claude edits src/app/page.tsx for the first time:"
+printf '{"session_id":"b","cwd":%s,"tool_name":"Edit","tool_input":{"file_path":%s}}' "$(js "$T")" "$(js "$T/src/app/page.tsx")" | hook pre-tool-use.sh | ctx | head -n 2 | show
+echo "  Claude retries with the rule in mind:"
+out="$(printf '{"session_id":"b","cwd":%s,"tool_name":"Edit","tool_input":{"file_path":%s}}' "$(js "$T")" "$(js "$T/src/app/page.tsx")" | hook pre-tool-use.sh)"
+[ -z "$out" ] && echo "    goes through" || echo "    refused again (unexpected)"
+echo "  Claude edits README.md:"
+out="$(printf '{"session_id":"b","cwd":%s,"tool_name":"Edit","tool_input":{"file_path":%s}}' "$(js "$T")" "$(js "$T/README.md")" | hook pre-tool-use.sh)"
+[ -z "$out" ] && echo "    nothing shown, nothing blocked" || printf '%s\n' "$out" | ctx | show
+
+say "4. Learn from what went wrong"
+echo "  Claude runs: npm run tset   (fails: Missing script)   then: npm run test   (works)"
+printf '{"session_id":"b","cwd":%s,"tool_name":"Bash","tool_input":{"command":"npm run tset"},"error":"npm error Missing script: \\"tset\\""}' "$(js "$T")" | hook post-bash-failure.sh >/dev/null
+printf '{"session_id":"b","cwd":%s,"tool_name":"Bash","tool_input":{"command":"npm run test"}}' "$(js "$T")" | hook post-bash-success.sh | ctx | sed 's/ If that is wrong.*//' | show
+echo "  Ordinary fail, fix, re-run work (npm test fails, Claude edits, npm test passes) keeps nothing."
+
+say "5. Keep the instructions clean"
+echo "  You: \"From now on use npm for installs.\"  Later: \"From now on use pnpm for installs.\""
+bash "$S/save-rule.sh" --project "$T" --text "Use npm for installs" >/dev/null 2>&1
+bash "$S/save-rule.sh" --project "$T" --text "Use pnpm for installs" --why "we moved to pnpm" 2>&1 | grep -E 'Replaced|PROPOSAL' | show
+
+say "2. Know when a rule stops applying"
+echo "  The redesign branch gets merged (squash):"
+git checkout -q redesign; echo 'rewritten' > src/legacy/checkout.js; git commit -qam redesign; git checkout -q -
+git merge -q --squash redesign >/dev/null 2>&1; git commit -qm "Redesign (squash)"
+printf '{"session_id":"c","cwd":%s,"source":"startup"}' "$(js "$T")" | hook session-start.sh | ctx | grep -E 'ended on its own' | show
+printf '{"session_id":"c","cwd":%s,"tool_name":"Edit","tool_input":{"file_path":%s}}' "$(js "$T")" "$(js "$T/src/legacy/checkout.js")" | hook pre-tool-use.sh | grep -q '"deny"' && echo "    still blocked (unexpected)" || echo "    src/legacy can be edited again"
+
+say "What was kept: .claude/nsit/INDEX.md"
+sed -n '/^## Active/,$p' "$T/.claude/nsit/INDEX.md" | show
+echo
+echo "Project left at $T (delete it when done)."
