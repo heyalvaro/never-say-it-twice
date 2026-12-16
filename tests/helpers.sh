@@ -17,4 +17,6 @@ stop() { printf '{"session_id":"s1","cwd":%s,"stop_hook_active":%s}' "$(js "$T")
 save() { bash "$S/save-rule.sh" "$@"; }
 status_of() { grep -l "^text: \"$1\"" "$D"/*.md | head -n 1 | xargs grep '^status: ' | sed 's/status: //'; }
 active_count() { nsit_active_rules | grep -c . || true; }
-denied() { case "$1" in *'"permissionDecision":"deny"'*) return 0 ;; *) return 1 ;; esac; }
+# denied: blocked by a rule (or the store guard). gated: refused once to show the rules of a place first.
+denied() { case "$1" in *'"permissionDecision":"deny"'*'Not an error: before your first change'*) return 1 ;; *'"permissionDecision":"deny"'*) return 0 ;; *) return 1 ;; esac; }
+gated() { case "$1" in *'"permissionDecision":"deny"'*'Not an error: before your first change'*) return 0 ;; *) return 1 ;; esac; }

@@ -5,7 +5,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 pat='sed +(-[a-zA-Z]*i|--in-place)|0,/|date +-d|readlink +-f|grep +-[a-zA-Z]*P|stat +-c|mapfile|readarray|shopt +-s +[a-z ]*globstar|declare +-A|local +-A|\$\{[A-Za-z_]+(,,|\^\^)\}|/[Ig]*I[Ig]*'"'"'? *$'
 bad=0
-for f in solution/scripts/*.sh solution/hooks/*.sh tests/*.sh check try-plugin demo; do
+for f in solution/scripts/*.sh solution/hooks/*.sh tests/*.sh tests/live/run check try-plugin demo; do
   [ -f "$f" ] || continue
   [ "$f" = tests/portability.sh ] && continue
   # ignore comment lines and lines that only quote a command as test data

@@ -103,5 +103,18 @@ done <<LIST
 $(nsit_load_rules active)
 LIST
 [ -n "$show" ] || exit 0
+# Text a PreToolUse hook adds reaches Claude only after the tool has run, too late for a change. So before
+# the first change in a place with rules, the change is refused once, with the rules as the reason; Claude
+# reads them and tries again (they are marked as shown, so the retry goes through). Reads only get context.
+change=0
+case "$tool" in
+  Edit|Write|MultiEdit|NotebookEdit) change=1 ;;
+  Bash) [ -n "${targets//[[:space:]]/}" ] && change=1 ;;
+esac
+if [ "$change" = 1 ]; then
+  nsit_emit_decision deny "Not an error: before your first change here this session, read the project rules agreed for this place. Follow them, then make the change again (it will go through):
+$show"
+  exit 0
+fi
 nsit_emit_context PreToolUse "Project rules agreed earlier that apply to ${path:-this command}:
 $show"

@@ -31,8 +31,14 @@ echo "  ...and through the shell: rm src/legacy/checkout.js"
 printf '{"session_id":"b","cwd":%s,"tool_name":"Bash","tool_input":{"command":"rm src/legacy/checkout.js"}}' "$(js "$T")" | hook pre-tool-use.sh | grep -q '"deny"' && echo "    denied too" || echo "    allowed (unexpected)"
 
 say "3. Apply a rule only where it belongs"
-echo "  Claude edits src/app/page.tsx:"
+bash "$S/save-rule.sh" --project "$T" --text "Pages show dates as 5 Dec 2026" --why "users read them on phones" --scope src/app >/dev/null
+echo "  A rule for src/app: \"Pages show dates as 5 Dec 2026\". Claude edits src/app/page.tsx for the first time:"
+printf '{"session_id":"b","cwd":%s,"tool_name":"Edit","tool_input":{"file_path":%s}}' "$(js "$T")" "$(js "$T/src/app/page.tsx")" | hook pre-tool-use.sh | ctx | head -n 2 | show
+echo "  Claude retries with the rule in mind:"
 out="$(printf '{"session_id":"b","cwd":%s,"tool_name":"Edit","tool_input":{"file_path":%s}}' "$(js "$T")" "$(js "$T/src/app/page.tsx")" | hook pre-tool-use.sh)"
+[ -z "$out" ] && echo "    goes through" || echo "    refused again (unexpected)"
+echo "  Claude edits README.md:"
+out="$(printf '{"session_id":"b","cwd":%s,"tool_name":"Edit","tool_input":{"file_path":%s}}' "$(js "$T")" "$(js "$T/README.md")" | hook pre-tool-use.sh)"
 [ -z "$out" ] && echo "    nothing shown, nothing blocked" || printf '%s\n' "$out" | ctx | show
 
 say "4. Learn from what went wrong"

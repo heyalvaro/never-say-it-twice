@@ -54,8 +54,8 @@ STEPS
 fi
 strip_cd() { sed -E 's/^cd [^&;]+ *&& *//'; }
 bn="$(nsit_cmd_norm "$bad" | strip_cd)"; gn="$(nsit_cmd_norm "$good" | strip_cd)"
-sub_b="$(printf '%s' "$bn" | awk '{print $2}')"; sub_g="$(printf '%s' "$gn" | awk '{print $2}')"
-[ "$sub_b" = run ] && sub_b="$(printf '%s' "$bn" | awk '{print $3}')" && sub_g="$(printf '%s' "$gn" | awk '{print $3}')"
+# the subcommand, skipping "run" (npm run tset / npm test)
+sub_b="$(printf '%s' "$bn" | awk '{print ($2 == "run" ? $3 : $2)}')"; sub_g="$(printf '%s' "$gn" | awk '{print ($2 == "run" ? $3 : $2)}')"
 p_b="$(printf '%s' "$bn" | awk '{print $1}')"; p_g="$(printf '%s' "$gn" | awk '{print $1}')"
 # Typo in the subcommand (tset/test, isntall/install): edit distance of 2 or less, and the tool said it
 # does not know the command. Two different real commands (push/pull, lint/build) are never paired.

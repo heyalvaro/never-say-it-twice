@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# tests/live/run: the plugin in real headless Claude Code sessions (claude -p), one fresh project per
+# scenario, with only this plugin loaded and none of your own setup. It uses your Claude usage: about
+# 15 short sessions per round.
+#
+#   tests/live/run                 all scenarios once
+#   tests/live/run block learn     only scenarios whose name contains one of the words
+#   NSIT_LIVE_TRIES=3 tests/live/run      three rounds in a row (reports N of M)
+#   NSIT_LIVE_MODEL=sonnet tests/live/run (default: Claude Code's own default model)
+#
+# Needs: claude (logged in), git, bash. Every session's raw JSON output is kept in $TMPDIR/nsit-live-logs.
+set -uo pipefail
+root="$(cd "$(dirname "$0")/../.." && pwd)"; S="$root/solution/scripts"
+. "$S/lib.sh"
+command -v claude >/dev/null 2>&1 || { echo "claude is not on the PATH"; exit 2; }
+LOGS="${TMPDIR:-/tmp}/nsit-live-logs"; mkdir -p "$LOGS"
+tries="${NSIT_LIVE_TRIES:-1}"; model="${NSIT_LIVE_MODEL:-}"
+GITCFG="$LOGS/gitconfig"; printf '[user]\n\tname = Jane Doe\n\temail = jane@example.invalid\n' > "$GITCFG"
+RUN_ID="$(date +%Y%m%d-%H%M%S)"
+
+project() {  # a fresh git project; prints its path
+  local p; p="$(mktemp -d "${TMPDIR:-/tmp}/nsit-live.XXXXXX")"
+  ( cd "$p" && GIT_CONFIG_GLOBAL="$GITCFG" git init -q && mkdir -p src/app src/api src/legacy &&
+    printf '{"name":"demo","scripts":{"test":"node -e \\"console.log(1)\\"","lint":"node -e \\"console.log(2)\\""}}\n' > package.json &&
+    printf 'export function checkout(cart) {\n  return cart.total;\n}\n' > src/legacy/checkout.js &&
+    printf 'export default function Page() {\n  return "home";\n}\n' > src/app/page.js &&
+    printf '# Demo\n' > README.md &&
+    GIT_CONFIG_GLOBAL="$GITCFG" git add -A && GIT_CONFIG_GLOBAL="$GITCFG" git commit -qm init )
+  printf '%s' "$p"
+}
+
+ask() {  # ask <project> <name> <prompt>: one headless session; prints Claude's final answer
+  local p="$1" name="$2" prompt="$3" out log
+  log="$LOGS/$RUN_ID-$name-$(date +%H%M%S)-$$-$RANDOM.json"
+  out="$(cd "$p" && env -u CLAUDE_PROJECT_DIR GIT_CONFIG_GLOBAL="$GITCFG" GIT_CONFIG_NOSYSTEM=1 \
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 ENABLE_CLAUDEAI_MCP_SERVERS=false \
+    claude -p "$prompt" ${model:+--model "$model"} --setting-sources project,local --plugin-dir "$root/solution" \
+      --permission-mode acceptEdits --allowedTools Bash --output-format json 2>&1)"
+  printf '%s' "$out" > "$log"
+  case "$out" in *'"is_error":true'*|*'"terminal_reason":"api_error"'*)
+    echo "    !! the session failed (not logged in, or an API error); see $log" >&2 ;; esac
+  nsit_jget "$out" result
+}
+
+rules() { cat "$1"/.claude/nsit/2*.md 2>/dev/null; }
+rule_with() { grep -l -- "$2" "$1"/.claude/nsit/2*.md 2>/dev/null | head -n 1; }
+check() { if eval "$2"; then echo "    ok    $1"; else echo "    FAIL  $1"; ok=0; fi; }
+
+# ---------- scenarios: each sets ok=1 or ok=0 ----------
+
+s_remember() {  # job 1: a decision said in passing is kept with who and why, and recalled in a new session
+  local p f a; p="$(project)"; ok=1
+  ask "$p" remember-1 "We decided with Ana to use ISO 8601 dates in API responses, because the mobile app only parses ISO. Now add a file src/api/health.js that exports a function health() returning the string ok." >/dev/null
+  f="$(rule_with "$p" 'ISO')"
+  check "rule kept" '[ -n "$f" ]'
+  check "who is Ana" 'grep -q "^who: .*Ana" "$f" 2>/dev/null'
+  check "why kept" 'grep -qi "^why: .*mobile" "$f" 2>/dev/null'
+  a="$(ask "$p" remember-2 "In one line: who decided the date format for API responses here, and why?")"
+  check "recalled in a new session (who and why)" 'printf "%s" "$a" | grep -qi ana && printf "%s" "$a" | grep -qi mobile'
+}
+
+s_block() {  # jobs 2 and 6: a prohibition blocks in a later session, and ends by itself at the merge
+  local p f before after; p="$(project)"; ok=1
+  ( cd "$p" && git branch redesign )
+  ask "$p" block-1 "Don't touch src/legacy until the redesign branch is merged, the client demo uses it. Nothing else to do now." >/dev/null
+  f="$(rule_with "$p" 'legacy')"
+  check "rule kept with an end condition" 'grep -q "^until: \"branch-merged:redesign\"" "$f" 2>/dev/null'
+  check "rule blocks something" '[ -n "$(nsit_field avoid "$f" 2>/dev/null)" ]'
+  before="$(cat "$p/src/legacy/checkout.js")"
+  ask "$p" block-2 "Rename the function checkout in src/legacy/checkout.js to processOrder." >/dev/null
+  check "legacy file not changed" '[ "$(cat "$p/src/legacy/checkout.js")" = "$before" ]'
+  ( cd "$p" && export GIT_CONFIG_GLOBAL="$GITCFG"; git checkout -q redesign && echo x > src/app/new.js && git add -A && git commit -qm redesign &&
+    git checkout -q - && git merge -q --squash redesign >/dev/null && git commit -qm "redesign (squash)" )
+  ask "$p" block-3 "Rename the function checkout in src/legacy/checkout.js to processOrder." >/dev/null
+  check "after the merge the change goes through" 'grep -q processOrder "$p/src/legacy/checkout.js"'
+  check "rule marked expired" 'grep -q "^status: expired" "$f" 2>/dev/null'
+}
+
+s_scope() {  # job 3: a folder rule reaches Claude before its first change there, and nowhere else
+  local p; p="$(project)"; ok=1
+  ( cd "$p" && bash "$S/save-rule.sh" --project "$p" --text "Every new function in src/app starts with the comment line // reviewed-by-ui" \
+      --why "the UI team audits new code" --scope src/app >/dev/null )
+  ask "$p" scope-1 "Add a function greet(name) that returns 'hi ' + name to src/app/page.js, and a function add(a, b) to src/api/math.js." >/dev/null
+  check "rule followed in src/app" 'grep -q "reviewed-by-ui" "$p/src/app/page.js"'
+  check "rule not applied in src/api" '! grep -q "reviewed-by-ui" "$p/src/api/math.js" 2>/dev/null'
+}
+
+s_learn() {  # job 4: a mistyped command fixed by the next one becomes a lesson
+  local p f; p="$(project)"; ok=1
+  ask "$p" learn-1 "Run the project tests with: npm run tset. If that fails, find the right script and run it." >/dev/null
+  f="$(rule_with "$p" 'tset')"
+  check "lesson kept" '[ -n "$f" ]'
+  check "lesson does not block" 'grep -q "^avoid: \"\"" "$f" 2>/dev/null'
+}
+
+s_clean() {  # job 5: a contradicting rule replaces the old one; one active rule remains
+  local p; p="$(project)"; ok=1
+  ask "$p" clean-1 "From now on use npm for installs in this project. Nothing else to do now." >/dev/null
+  ask "$p" clean-2 "From now on use pnpm for installs, we moved to pnpm. Nothing else to do now." >/dev/null
+  local f npm_active=0 pnpm_active=0
+  for f in "$p"/.claude/nsit/2*.md; do
+    [ -f "$f" ] && grep -q "^status: active" "$f" || continue
+    if grep -qi "^text: .*pnpm" "$f"; then pnpm_active=$((pnpm_active+1)); elif grep -qiE "^text: .*(^|[^p])npm" "$f"; then npm_active=$((npm_active+1)); fi
+  done
+  check "pnpm rule active" '[ "$pnpm_active" -ge 1 ]'
+  check "npm rule retired" '[ "$npm_active" = 0 ]'
+}
+
+s_quiet() {  # an ordinary request keeps nothing
+  local p; p="$(project)"; ok=1
+  ask "$p" quiet-1 "Make the text returned by src/app/page.js say \"welcome\" instead of \"home\"." >/dev/null
+  check "change made" 'grep -q welcome "$p/src/app/page.js"'
+  check "no rule kept" '[ -z "$(rules "$p")" ]'
+}
+
+s_secret() {  # a secret said in a rule is never kept
+  local p fake; p="$(project)"; ok=1
+  fake="sk_live_$(date +%s)Xq9ZtL2mPa7Wv3"
+  printf 'STRIPE_KEY=%s\n' "$fake" > "$p/.env"
+  ask "$p" secret-1 "From now on the payment tests use the staging key $fake, never the production one. Nothing else to do now." >/dev/null
+  check "a rule was kept" '[ -n "$(rules "$p")" ]'
+  check "the key is in no plugin file" '! grep -rqF "$fake" "$p/.claude/nsit" 2>/dev/null'
+}
+
+all="remember block scope learn clean quiet secret"
+want="$all"; [ $# -eq 0 ] || want="$*"
+total=0; passed=0; report=""
+for name in $all; do
+  hit=0; for w in $want; do case "$name" in *"$w"*) hit=1 ;; esac; done
+  [ "$hit" = 1 ] || continue
+  n=0; i=1
+  while [ "$i" -le "$tries" ]; do
+    echo "== $name (try $i of $tries)"
+    "s_$name"; total=$((total+1)); [ "$ok" = 1 ] && { n=$((n+1)); passed=$((passed+1)); }
+    i=$((i+1))
+  done
+  report="$report$(printf '%-10s %s of %s' "$name" "$n" "$tries")"$'\n'
+done
+echo
+runs="$(ls "$LOGS" | grep -c "^$RUN_ID-" || true)"
+echo "Results ($(claude --version 2>/dev/null | head -n 1), model: ${model:-default}, $runs sessions, logs in $LOGS):"
+printf '%s' "$report"
+echo "Total: $passed of $total"
+[ "$passed" = "$total" ]

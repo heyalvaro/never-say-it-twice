@@ -44,5 +44,32 @@ if printf '%s' "$p" | grep -Eq "$ended" && [ -d "$(nsit_rules_dir)" ]; then
 }Something may have ended. If one of these rules no longer applies, confirm with the user and end it with: bash \"$root/scripts/nsit.sh\" --project '$proj' end '<id>' '<reason>'
 $list"
 fi
+# Rules for a folder or file the message names come with the message, before Claude starts working there.
+if [ -d "$(nsit_rules_dir)" ]; then
+  sid="$(nsit_jget "$input" session_id | tr -c 'A-Za-z0-9_-' '_')"; [ -n "$sid" ] || sid=none
+  st="$(nsit_state_dir)"; mkdir -p "$st"; seen="$st/seen.$sid"; touch "$seen"
+  # path-like words of the message: with a slash or a file extension; a folder also counts as anything in it
+  words="$(printf '%s' "$prompt" | tr -s ' \t\r\n,;:()"`'"'"'' '\n' | sed -E 's/[.!?]+$//' | grep -E '/|\.[A-Za-z0-9]{1,5}$' | sed -E 's#^\./##' |
+    while IFS= read -r w; do printf '%s\n%s/x\n' "${w%/}" "${w%/}"; done)"
+  scoped=""
+  if [ -n "$words" ]; then
+    while IFS=$'\037' read -r f id status sc av un text why who when src viol; do
+      [ -n "$f" ] && [ -n "$sc" ] || continue
+      case "$sc" in tool:*) continue ;; esac
+      grep -qxF "$id" "$seen" && continue
+      nsit_scope_match_w "$sc" Edit "$words" || continue
+      printf '%s\n' "$id" >> "$seen"
+      line="- $text"; [ -z "$why" ] || line="$line. Why: $why"
+      line="$line. Agreed by $who on $when; applies to $sc"; [ -z "$un" ] || line="$line; ends: $un"
+      [ -z "$av" ] || line="$line; \`$av\` is blocked"
+      scoped="$scoped$line"$'\n'
+    done <<LIST
+$(nsit_load_rules active)
+LIST
+  fi
+  [ -z "$scoped" ] || msg="${msg:+$msg
+}Project rules agreed earlier for the places this message names:
+$scoped"
+fi
 [ -n "$msg" ] || exit 0
 nsit_emit_context UserPromptSubmit "$msg"
