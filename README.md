@@ -54,9 +54,9 @@ Or try it on one of your projects from this repo: `./try-plugin ~/some-project`.
 
 ## Numbers
 
-- 13 test files run on Linux and macOS in CI (no model calls), plus `tests/live/run` for real sessions (written,
-  not yet run at scale), including every bug found by two independent reviews
-  (`tests/review_regressions.sh`, `tests/review2_regressions.sh`).
+- 13 test files run on Linux and macOS in CI (no model calls), including every bug found by two independent
+  reviews (`tests/review_regressions.sh`, `tests/review2_regressions.sh`).
+- `tests/live/run` for real headless sessions (written, not yet run at scale).
 - About 1 second per tool call with 150 active rules (measured on Linux); a fraction of that with a few dozen.
 - 0 network calls, 0 model calls, 0 required dependencies beyond bash 3.2 and git.
 
