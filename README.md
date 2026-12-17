@@ -54,8 +54,9 @@ Or try it on one of your projects from this repo: `./try-plugin ~/some-project`.
 
 ## Numbers
 
-- 13 test files run on Linux and macOS in CI (no model calls), plus `tests/live/run` for real sessions, including every bug found by two independent reviews
-  (`tests/review_regressions.sh`, `tests/review2_regressions.sh`).
+- 13 test files run on Linux and macOS in CI (no model calls), including every bug found by two independent
+  reviews (`tests/review_regressions.sh`, `tests/review2_regressions.sh`).
+- `tests/live/run` for real headless sessions (written, not yet run at scale).
 - About 1 second per tool call with 150 active rules (measured on Linux); a fraction of that with a few dozen.
 - 0 network calls, 0 model calls, 0 required dependencies beyond bash 3.2 and git.
 
@@ -75,7 +76,7 @@ and long random tokens.
 
 Commands: `nsit.sh list [--all]`, `nsit.sh end <id> '<reason>'` (asks your permission), `nsit.sh dismiss`.
 
-## Running it the way it will be judged
+## How it runs
 
 - **Interactive or headless (`claude -p`):** the hooks behave the same. Blocks are hook denies, which also apply
   when permissions are auto-approved. In headless runs the `Stop` check can add one extra turn so Claude records
@@ -87,14 +88,16 @@ Commands: `nsit.sh list [--all]`, `nsit.sh end <id> '<reason>'` (asks your permi
 - **What the machine needs:** `bash` (3.2 or newer), `git`, and the standard `awk`, `sed`, `grep`. No `node`,
   `python3` or `jq` required.
 
-## Claude Code configuration
+## How it was built
 
-What this entry was built with, all in the repo:
+This started as an entry for the Proxify "Never say it twice" hackathon (December 2026) and is maintained
+as a standalone plugin. The Claude Code setup used to build it is in the repo:
 
 - `CLAUDE.md`: the project rules Claude Code followed (roles, branch rules, portability, language).
 - `.claude/settings.json`: the permissions given to Claude Code in this repo (work log only).
-- `.github/workflows/round.yml` (on `main`): the review loop that ran Claude Code in GitHub Actions as lead and
-  implementer, with `--permission-mode default` and an explicit list of allowed tools.
+- `.github/workflows/round.yml`: the review loop that ran Claude Code in GitHub Actions as lead and implementer
+  during the hackathon, with `--permission-mode default` and an explicit list of allowed tools. It is off now.
+- `.worklog/`: a dated log of every working session, kept as the hackathon asked.
 - `.claude-plugin/marketplace.json` and `solution/.claude-plugin/plugin.json`: how the plugin is published and
   installed.
 
@@ -128,3 +131,7 @@ nothing, and a secret that is never kept. It uses your Claude usage (about 15 sh
 - Rules block actions (editing a folder, running a command), not code content: "don't import X" is shown to
   Claude, not enforced.
 - Secret redaction is pattern based; a secret in an unusual shape can slip through.
+
+## License
+
+MIT. See `LICENSE`.
