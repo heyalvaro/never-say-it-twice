@@ -131,3 +131,7 @@ nothing, and a secret that is never kept. It uses your Claude usage (about 15 sh
 - Rules block actions (editing a folder, running a command), not code content: "don't import X" is shown to
   Claude, not enforced.
 - Secret redaction is pattern based; a secret in an unusual shape can slip through.
+
+## License
+
+MIT. See `LICENSE`.
